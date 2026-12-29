@@ -8,6 +8,7 @@ import {
   PinOff,
   Plus,
   Search,
+  Share2,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -293,7 +294,7 @@ function NoteModal({ note, onClose }: { note: Note | null; onClose: () => void }
 /* ------------------------------------------------------------------ */
 
 export function NotesPage() {
-  const { activeProject, updateProject, notify, pendingCreate, consumeCreate } = useApp();
+  const { activeProject, updateProject, notify, pendingCreate, consumeCreate, openShare } = useApp();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<NoteCategory | 'all'>('all');
   const [noteModal, setNoteModal] = useState<{ note: Note | null } | null>(null);
@@ -374,18 +375,32 @@ export function NotesPage() {
           <span className="note-category" style={{ color: category.color }}>
             <i style={{ background: category.color }} /> {category.label}
           </span>
-          <button
-            type="button"
-            className={cx('note-pin-btn', note.pinned && 'active')}
-            onClick={(event) => {
-              event.stopPropagation();
-              togglePin(note);
-            }}
-            aria-label={note.pinned ? `Désépingler la note ${note.title}` : `Épingler la note ${note.title}`}
-            title={note.pinned ? 'Désépingler' : 'Épingler'}
-          >
-            {note.pinned ? <PinOff size={15} /> : <Pin size={15} />}
-          </button>
+          <div className="note-top-actions">
+            <button
+              type="button"
+              className="note-pin-btn note-share-btn"
+              onClick={(clickEvent) => {
+                clickEvent.stopPropagation();
+                openShare({ type: 'card', kind: 'note', id: note.id });
+              }}
+              aria-label={`Partager la note ${note.title} en image`}
+              title="Partager cette note en image"
+            >
+              <Share2 size={14} />
+            </button>
+            <button
+              type="button"
+              className={cx('note-pin-btn', note.pinned && 'active')}
+              onClick={(event) => {
+                event.stopPropagation();
+                togglePin(note);
+              }}
+              aria-label={note.pinned ? `Désépingler la note ${note.title}` : `Épingler la note ${note.title}`}
+              title={note.pinned ? 'Désépingler' : 'Épingler'}
+            >
+              {note.pinned ? <PinOff size={15} /> : <Pin size={15} />}
+            </button>
+          </div>
         </header>
         <h3>{note.title}</h3>
         <p className={cx('note-content', !note.content && 'empty')}>

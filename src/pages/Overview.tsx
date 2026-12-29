@@ -8,6 +8,7 @@ import {
   MapPin,
   NotebookPen,
   Plus,
+  Share2,
   Sparkles,
   StickyNote,
   Users,
@@ -60,7 +61,7 @@ function donutSegments(counts: Record<ChapterStatus, number>, total: number) {
 }
 
 export function OverviewPage() {
-  const { activeProject, setPage, requestCreate } = useApp();
+  const { activeProject, setPage, requestCreate, openShare } = useApp();
   if (!activeProject) return null;
 
   const { acts, chapters, characters, places, relations, events, notes, title, genre, synopsis, coverTheme, coverImage } =
@@ -173,6 +174,9 @@ export function OverviewPage() {
             </button>
             <button type="button" className="btn btn-hero-ghost" onClick={() => setPage('timeline')}>
               Voir la chronologie
+            </button>
+            <button type="button" className="btn btn-hero-ghost" onClick={() => openShare()}>
+              <Share2 size={15} /> Partager en images
             </button>
           </div>
         </div>

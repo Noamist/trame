@@ -9,6 +9,7 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import type { Act, Chapter, ChapterStatus } from '../types';
@@ -312,7 +313,7 @@ function ChapterModal({
 /* ------------------------------------------------------------------ */
 
 export function StoryPage() {
-  const { activeProject, updateProject, notify, pendingCreate, consumeCreate } = useApp();
+  const { activeProject, updateProject, notify, pendingCreate, consumeCreate, openShare } = useApp();
   const [view, setView] = useState<'board' | 'curve'>('board');
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [editingActId, setEditingActId] = useState<string | null>(null);
@@ -674,17 +675,32 @@ export function StoryPage() {
                                 {extraChars > 0 && <span className="avatar-more">+{extraChars}</span>}
                                 {chapterChars.length === 0 && <span className="scene-no-char">Sans personnage</span>}
                               </div>
-                              <div className="scene-tension" title={`Tension ${chapter.tension} sur 5`}>
-                                <span className="tension-bars" aria-hidden="true">
-                                  {[1, 2, 3, 4, 5].map((value) => (
-                                    <i
-                                      key={value}
-                                      className={value <= chapter.tension ? 'on' : ''}
-                                      style={value <= chapter.tension ? { background: act.color } : undefined}
-                                    />
-                                  ))}
-                                </span>
-                                <strong>{chapter.tension}/5</strong>
+                              <div className="scene-foot-right">
+                                <div className="scene-tension" title={`Tension ${chapter.tension} sur 5`}>
+                                  <span className="tension-bars" aria-hidden="true">
+                                    {[1, 2, 3, 4, 5].map((value) => (
+                                      <i
+                                        key={value}
+                                        className={value <= chapter.tension ? 'on' : ''}
+                                        style={value <= chapter.tension ? { background: act.color } : undefined}
+                                      />
+                                    ))}
+                                  </span>
+                                  <strong>{chapter.tension}/5</strong>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="icon-btn icon-btn-xs card-share-btn"
+                                  onClick={(clickEvent) => {
+                                    clickEvent.stopPropagation();
+                                    openShare({ type: 'card', kind: 'scene', id: chapter.id });
+                                  }}
+                                  onKeyDown={(keyEvent) => keyEvent.stopPropagation()}
+                                  aria-label={`Partager la scène ${chapter.title} en image`}
+                                  title="Partager cette scène en image"
+                                >
+                                  <Share2 size={14} />
+                                </button>
                               </div>
                             </div>
                           </article>

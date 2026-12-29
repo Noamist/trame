@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -8,6 +8,7 @@ import {
   LoaderCircle,
   Menu,
   Plus,
+  Share2,
   Upload,
   X,
 } from 'lucide-react';
@@ -24,6 +25,11 @@ import { PlacesPage } from './pages/Places';
 import { TimelinePage } from './pages/Timeline';
 import { NotesPage } from './pages/Notes';
 import { cx } from './lib/utils';
+
+// Le moteur d'images (canvas, ZIP, partage natif) n'est chargé qu'à l'ouverture de la modale.
+const ShareModal = lazy(() =>
+  import('./components/ShareModal').then((module) => ({ default: module.ShareModal })),
+);
 
 const PAGE_LABELS: Record<Page, string> = {
   overview: 'Vue d’ensemble',
@@ -113,6 +119,9 @@ function Shell() {
     toast,
     dismissToast,
     pendingCreate,
+    shareRequest,
+    openShare,
+    closeShare,
   } = useApp();
 
   return (
@@ -138,6 +147,17 @@ function Shell() {
             )}
           </div>
           <div className="topbar-right">
+            {activeProject && (
+              <button
+                type="button"
+                className="btn btn-soft btn-sm topbar-share"
+                onClick={() => openShare()}
+                title="Partager le projet en images"
+                aria-label="Partager le projet en images"
+              >
+                <Share2 size={15} /> <span className="topbar-share-label">Partager</span>
+              </button>
+            )}
             <LanguageSwitcher />
             <div
               className={cx('save-indicator', saveStatus)}
@@ -197,6 +217,17 @@ function Shell() {
             <X size={15} />
           </button>
         </div>
+      )}
+
+      {shareRequest && activeProject && (
+        <Suspense fallback={null}>
+          <ShareModal
+            key={shareRequest.nonce}
+            project={activeProject}
+            target={shareRequest.target}
+            onClose={closeShare}
+          />
+        </Suspense>
       )}
 
       {pendingCreate === null ? null : <span className="sr-only" aria-live="polite" />}

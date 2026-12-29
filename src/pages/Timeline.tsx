@@ -11,6 +11,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import type { EventType, StoryEvent } from '../types';
@@ -365,7 +366,7 @@ function EventModal({
 /* ------------------------------------------------------------------ */
 
 export function TimelinePage() {
-  const { activeProject, updateProject, pendingCreate, consumeCreate } = useApp();
+  const { activeProject, updateProject, pendingCreate, consumeCreate, openShare } = useApp();
   const [view, setView] = useState<'chrono' | 'narrative'>('chrono');
   const [typeFilter, setTypeFilter] = useState<EventType | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -588,6 +589,19 @@ export function TimelinePage() {
                             <span className="event-edit-cue" aria-hidden="true">
                               <Pencil size={14} />
                             </span>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-xs event-share"
+                              onClick={(clickEvent) => {
+                                clickEvent.stopPropagation();
+                                openShare({ type: 'card', kind: 'event', id: event.id });
+                              }}
+                              onKeyDown={(keyEvent) => keyEvent.stopPropagation()}
+                              aria-label={`Partager l’événement ${event.title} en image`}
+                              title="Partager cet événement en image"
+                            >
+                              <Share2 size={14} />
+                            </button>
                           </div>
                           <h3>{event.title}</h3>
                           {event.description && <p className="event-desc">{event.description}</p>}

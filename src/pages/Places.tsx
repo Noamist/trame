@@ -21,6 +21,7 @@ import {
   Plus,
   Quote,
   Search,
+  Share2,
   Trash2,
   Trees,
   Users,
@@ -567,7 +568,7 @@ function MapCompass() {
 /* -------------------------------------------------------------------------- */
 
 export function PlacesPage() {
-  const { activeProject, updateProject, notify, pendingCreate, consumeCreate } = useApp();
+  const { activeProject, updateProject, notify, pendingCreate, consumeCreate, openShare } = useApp();
   const places = activeProject?.places ?? EMPTY_PLACES;
   const chapters = activeProject?.chapters ?? [];
   const events = activeProject?.events ?? [];
@@ -1036,9 +1037,20 @@ export function PlacesPage() {
                       <span>
                         {plural(sceneCount, 'scène')} · {plural(eventCount, 'événement')}
                       </span>
-                      <button type="button" className="text-link" onClick={() => setPlaceModal({ place })}>
-                        <Pencil size={13} /> Modifier
-                      </button>
+                      <span className="card-foot-tools">
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-xs card-share-btn"
+                          onClick={() => openShare({ type: 'card', kind: 'place', id: place.id })}
+                          aria-label={`Partager ${place.name} en image`}
+                          title="Partager cette fiche lieu en image"
+                        >
+                          <Share2 size={14} />
+                        </button>
+                        <button type="button" className="text-link" onClick={() => setPlaceModal({ place })}>
+                          <Pencil size={13} /> Modifier
+                        </button>
+                      </span>
                     </footer>
                   </div>
                 </article>

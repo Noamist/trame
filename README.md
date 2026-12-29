@@ -18,6 +18,7 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
 - **Lieux** : carte du récit avec épingles déplaçables, fiche de lieu (type, accroche, description, ambiance, image, couleur), galerie filtrable, liens vers les personnages, les scènes et les événements.
 - **Chronologie** : frise verticale filtrable et vue « Ordre du récit » pour comparer temps de l’histoire et temps du lecteur.
 - **Carnet de notes** : notes couleur papier, épinglage, catégories, recherche, association à un chapitre ou à un personnage.
+- **Partage en images** : génère une image PNG (1200 × 1500 px) par catégorie (projet, trame narrative, personnages, lieux, chronologie, carnet de notes) et une image par carte (chaque scène, personnage, lieu, événement, note). Sélection multiple, téléchargement d’une image ou de la sélection entière en ZIP, partage natif sur les appareils compatibles. Les catégories longues sont découpées en plusieurs pages.
 - **Multi-projets** : création, modification, suppression, import et export JSON, sauvegarde automatique dans le stockage local du navigateur.
 - **Langues** : interface en français, traduction espagnole facultative (Weglot, voir plus bas).
 
@@ -73,8 +74,8 @@ index.html
 src/
   App.tsx, main.tsx, store.tsx, types.ts, index.css
   pages/        Overview, Story, Characters, Places, Timeline, Notes
-  components/   BookCover, PlaceArt, ProjectModal, Sidebar, TensionChart, ui
-  lib/          constants, demo, migrations, utils
+  components/   BookCover, PlaceArt, ProjectModal, ShareModal, Sidebar, TensionChart, ui
+  lib/          constants, demo, migrations, share, utils
 public/         favicon, portraits de démonstration, traductions générées
 scripts/        test-schema.mjs (tests de compatibilité)
 docs/           build statique publié par GitHub Pages

@@ -18,6 +18,7 @@ import {
   Quote,
   RotateCcw,
   Search,
+  Share2,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -777,7 +778,7 @@ function buildEdges(
 /* ------------------------------------------------------------------ */
 
 export function CharactersPage() {
-  const { activeProject, updateProject, notify, pendingCreate, consumeCreate } = useApp();
+  const { activeProject, updateProject, notify, pendingCreate, consumeCreate, openShare } = useApp();
   const characters = activeProject?.characters ?? [];
   const relations = activeProject?.relations ?? [];
 
@@ -1548,13 +1549,24 @@ export function CharactersPage() {
                         {character.age ? `${character.age} · ` : ''}
                         {plural(charRelations.length, 'lien')}
                       </span>
-                      <button
-                        type="button"
-                        className="text-link"
-                        onClick={() => setCharModal({ character })}
-                      >
-                        <Pencil size={13} /> Modifier
-                      </button>
+                      <span className="card-foot-tools">
+                        <button
+                          type="button"
+                          className="icon-btn icon-btn-xs card-share-btn"
+                          onClick={() => openShare({ type: 'card', kind: 'character', id: character.id })}
+                          aria-label={`Partager ${character.name} en image`}
+                          title="Partager cette fiche en image"
+                        >
+                          <Share2 size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="text-link"
+                          onClick={() => setCharModal({ character })}
+                        >
+                          <Pencil size={13} /> Modifier
+                        </button>
+                      </span>
                     </footer>
                   </div>
                 </article>

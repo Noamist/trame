@@ -10,6 +10,7 @@ import {
   Map,
   NotebookPen,
   Plus,
+  Share2,
   Upload,
   Users,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ export function Sidebar() {
     connectProject,
     exportActiveProject,
     importProjectFile,
+    openShare,
     notify,
   } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -255,6 +257,9 @@ export function Sidebar() {
 
         <div className="sidebar-footer">
           <div className="sidebar-actions">
+            <button type="button" onClick={() => openShare()} disabled={!activeProject} title="Partager le projet en images">
+              <Share2 size={15} /> Partager
+            </button>
             <button type="button" onClick={exportActiveProject} disabled={!activeProject} title="Exporter le projet en JSON">
               <Download size={15} /> Exporter
             </button>

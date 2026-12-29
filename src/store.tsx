@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Act, Chapter, CreateIntent, Page, Project, ProjectInput } from './types';
+import type { ShareTarget } from './lib/share';
 import { ACT_COLORS } from './lib/constants';
 import { createDemoProject } from './lib/demo';
 import {
@@ -28,6 +29,11 @@ interface ToastState {
   id: number;
   message: string;
   tone: ToastTone;
+}
+
+export interface ShareRequest {
+  target: ShareTarget;
+  nonce: number;
 }
 
 interface AppContextValue {
@@ -52,6 +58,9 @@ interface AppContextValue {
   connectProject: (id: string) => void;
   exportActiveProject: () => void;
   importProjectFile: (file: File) => Promise<void>;
+  shareRequest: ShareRequest | null;
+  openShare: (target?: ShareTarget) => void;
+  closeShare: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -92,6 +101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<CreateIntent>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
   const toastTimer = useRef<number | null>(null);
 
   const activeProject = useMemo(
@@ -129,6 +139,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     setToast(null);
   }, []);
+
+  const openShare = useCallback((target: ShareTarget = { type: 'project' }) => {
+    setShareRequest({ target, nonce: Date.now() });
+  }, []);
+
+  const closeShare = useCallback(() => setShareRequest(null), []);
 
   const navigate = useCallback((next: Page) => {
     setPageState(next);
@@ -338,6 +354,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectProject,
     exportActiveProject,
     importProjectFile,
+    shareRequest,
+    openShare,
+    closeShare,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
