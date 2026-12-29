@@ -12,10 +12,14 @@ export const READER_TOKEN_VERSION = '1';
 export const READER_CONFIG_KEY = 'trame.reader-config.v1';
 export const READER_UNLOCK_KEY = 'trame.reader.v1';
 
-/** Au-delà de cette taille d'images importées (en caractères), elles sont retirées par défaut du lien. */
-export const READER_IMAGE_AUTO_LIMIT = 20_000;
-/** Au-delà de cette longueur de lien, on conseille de retirer les images importées. */
+/**
+ * Les images importées (data URLs) sont incluses par défaut dans le lien de
+ * lecture. Au-delà de cette longueur, on conseille de les retirer pour garder
+ * un lien plus court.
+ */
 export const READER_LINK_WARN_LENGTH = 50_000;
+/** Au-delà de cette longueur, les navigateurs ne peuvent plus ouvrir le lien. */
+export const READER_LINK_MAX_LENGTH = 2_000_000;
 
 export type ReaderCategory = 'overview' | 'story' | 'characters' | 'places' | 'timeline' | 'notes';
 export type ReaderCardKind = 'scene' | 'character' | 'place' | 'event' | 'note';
@@ -332,7 +336,7 @@ export function createReaderPayload(project: Project, config: ReaderShareConfig)
 }
 
 /* -------------------------------------------------------------------------- */
-/* Images : estimation et retrait des images importées (data:)               */
+/* Images : estimation et retrait facultatif des images importées (data:)     */
 /* -------------------------------------------------------------------------- */
 
 function imageValues(project: Project): string[] {

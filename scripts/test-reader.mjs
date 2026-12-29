@@ -435,6 +435,26 @@ test('les images importées peuvent être retirées du lien, pas les images dist
   assert.equal(payload.project.title, project.title);
 });
 
+test('les images importées sont incluses dans le lien de lecture par défaut', async () => {
+  const project = makeProject();
+  const payload = createReaderPayload(project, makeConfig());
+  // Le colis garde les images telles quelles (data URLs) : couverture, scène, personnage, lieu.
+  assert.equal(payload.project.coverImage, project.coverImage);
+  assert.equal(payload.project.chapters[0].image, project.chapters[0].image);
+  assert.equal(payload.project.characters[0].image, project.characters[0].image);
+  assert.equal(payload.project.places[1].image, project.places[1].image);
+
+  const token = await encodeReaderPayload(payload);
+  const decoded = await decodeReaderPayload(token);
+  assert.equal(decoded.project.coverImage, project.coverImage);
+  assert.equal(decoded.project.chapters[0].image, project.chapters[0].image);
+  assert.equal(decoded.project.characters[0].image, project.characters[0].image);
+  assert.equal(decoded.project.places[1].image, project.places[1].image);
+  // Les images distantes restent aussi incluses et les verrous restent valides.
+  assert.equal(decoded.project.chapters[1].image, 'https://example.com/lanterne.jpg');
+  assert.equal(decoded.locks.length, 5);
+});
+
 test('un ancien lien de lecture (projet v2, lieux en x/y) s’ouvre avec la carte par défaut', () => {
   const project = makeProject();
   const oldProject = {

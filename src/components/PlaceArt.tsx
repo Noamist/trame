@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { Place } from '../types';
 import { cx } from '../lib/utils';
 
@@ -319,8 +319,13 @@ export function PlaceArt({ place, className }: PlaceArtProps) {
   const rawId = useId();
   const prefix = `pa${rawId.replace(/[^a-zA-Z0-9]/g, '')}`;
   const gid = (name: string) => `${prefix}-${name}`;
+  const [imageFailed, setImageFailed] = useState(false);
 
-  if (place.image) {
+  useEffect(() => {
+    setImageFailed(false);
+  }, [place.image]);
+
+  if (place.image && !imageFailed) {
     return (
       <img
         src={place.image}
@@ -328,6 +333,7 @@ export function PlaceArt({ place, className }: PlaceArtProps) {
         className={cx('place-art', className)}
         loading="lazy"
         draggable={false}
+        onError={() => setImageFailed(true)}
       />
     );
   }

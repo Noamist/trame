@@ -31,7 +31,7 @@ import { cx, formatShortEventDate, plural, uid } from '../lib/utils';
 import {
   READER_CATEGORIES,
   READER_FIELDS,
-  READER_IMAGE_AUTO_LIMIT,
+  READER_LINK_MAX_LENGTH,
   READER_LINK_WARN_LENGTH,
   buildReaderUrl,
   createReaderPayload,
@@ -241,7 +241,8 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
   const [locks, setLocks] = useState<ReaderLock[]>(initial.locks);
 
   const embeddedSize = useMemo(() => embeddedImageSize(project), [project]);
-  const [includeImages, setIncludeImages] = useState<boolean>(() => embeddedSize <= READER_IMAGE_AUTO_LIMIT);
+  // Les images importées font partie du partage ; l’auteur peut les retirer pour alléger le lien.
+  const [includeImages, setIncludeImages] = useState(true);
   const [link, setLink] = useState<{ url: string; loading: boolean; error: string }>({
     url: '',
     loading: true,
@@ -556,16 +557,25 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
             </div>
             {!includeImages && embeddedSize > 0 && (
               <p className="rc-link-note">
-                Images importées retirées pour garder un lien court. Couvertures, lieux et personnages gardent leur
-                illustration d’origine (dessin ou initiales).
+                Images importées retirées pour garder un lien court : le lecteur ne les verra pas. Les lieux et les
+                personnages sans image gardent leur illustration de remplacement (dessin ou initiales).
               </p>
             )}
-            {includeImages && embeddedSize > 0 && linkLength > READER_LINK_WARN_LENGTH && (
-              <p className="rc-link-note warn">
-                Lien long ({formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le
-                couper. Décochez les images pour un lien plus court.
+            {includeImages && embeddedSize > 0 && linkLength > READER_LINK_MAX_LENGTH && (
+              <p className="rc-link-note danger" role="alert">
+                Lien trop long ({formatNumber(linkLength)} caractères) : au-delà de 2 millions de caractères, les
+                navigateurs ne peuvent plus l’ouvrir. Décochez « Inclure les images importées » pour partager ce projet.
               </p>
             )}
+            {includeImages &&
+              embeddedSize > 0 &&
+              linkLength > READER_LINK_WARN_LENGTH &&
+              linkLength <= READER_LINK_MAX_LENGTH && (
+                <p className="rc-link-note warn">
+                  Lien long ({formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le
+                  couper. Décochez les images pour un lien plus court.
+                </p>
+              )}
             {link.error && (
               <p className="field-error" role="alert">
                 {link.error}

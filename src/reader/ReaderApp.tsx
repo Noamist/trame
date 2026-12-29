@@ -111,6 +111,20 @@ function ReaderAvatar({
   );
 }
 
+/** Image de fiche : masquée si l’image est absente ou ne se charge pas. */
+function ReaderFigure({ src, className }: { src: string; className: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  if (!src || failed) return null;
+  return (
+    <div className={className}>
+      <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    </div>
+  );
+}
+
 function TensionMeter({ value, color }: { value: number; color: string }) {
   const levels = [1, 2, 3, 4, 5];
   return (
@@ -673,11 +687,7 @@ function SceneCard({
   const summaryLocked = access.isFieldLocked('scene', chapter.id, 'summary');
   return (
     <article className="reader-scene-card">
-      {chapter.image && (
-        <div className="reader-scene-img">
-          <img src={chapter.image} alt="" loading="lazy" />
-        </div>
-      )}
+      <ReaderFigure src={chapter.image} className="reader-scene-img" />
       <header className="reader-scene-top">
         <span className="reader-scene-num" style={{ color: act.color }}>
           Scène {String(chapter.order).padStart(2, '0')}
@@ -1027,6 +1037,7 @@ function PlacesSection({ payload, index, access, onUnlock }: SectionProps) {
   const visiblePlaces = index.places.filter((place) => !access.isCardLocked('place', place.id));
   const maps = payload.project.maps;
   const [activeMapId, setActiveMapId] = useState<string | null>(maps[0]?.id ?? null);
+  const [activePinId, setActivePinId] = useState<string | null>(null);
   const activeMap = maps.find((map) => map.id === activeMapId) ?? maps[0] ?? null;
   const visibleIds = new Set(visiblePlaces.map((place) => place.id));
   const placeById = new Map(index.places.map((place) => [place.id, place] as const));
@@ -1151,23 +1162,25 @@ function PlacesSection({ payload, index, access, onUnlock }: SectionProps) {
                           : pin.y > 78
                             ? 'side-above'
                             : 'side-below';
+                    const pinColor = place.color || PLACE_TYPES[place.type].color;
                     return (
                       <button
                         key={place.id}
                         type="button"
-                        className={cx('reader-pin', labelSide)}
-                        style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                        className={cx('reader-pin', labelSide, activePinId === place.id && 'active')}
+                        style={{ left: `${pin.x}%`, top: `${pin.y}%`, '--pin-color': pinColor } as CSSProperties}
                         onClick={() => {
+                          setActivePinId(place.id);
                           document
                             .getElementById(`reader-place-${place.id}`)
                             ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         }}
                         title={`Voir ${place.name}`}
                       >
-                        <span
-                          className="reader-pin-dot"
-                          style={{ background: place.color || PLACE_TYPES[place.type].color }}
-                        />
+                        <span className="reader-pin-medallion">
+                          <PlaceArt place={place} />
+                        </span>
+                        <span className="reader-pin-dot" />
                         <span className="reader-pin-label">{place.name}</span>
                       </button>
                     );
@@ -1249,11 +1262,7 @@ function EventCard({
   const descriptionLocked = access.isFieldLocked('event', event.id, 'description');
   return (
     <article className="reader-tl-card">
-      {event.image && (
-        <div className="reader-tl-img">
-          <img src={event.image} alt="" loading="lazy" />
-        </div>
-      )}
+      <ReaderFigure src={event.image} className="reader-tl-img" />
       <span className="reader-event-type" style={{ color: meta.color, background: meta.bg }}>
         {meta.label}
       </span>

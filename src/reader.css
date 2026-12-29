@@ -364,6 +364,10 @@
   color: #8a5a16;
 }
 
+.rc-link-note.danger {
+  color: #a13b2c;
+}
+
 .rc-pane {
   background: var(--surface);
 }
@@ -1964,10 +1968,11 @@
 }
 
 .reader-pin {
+  --pin-color: var(--accent, #c55532);
   position: absolute;
   z-index: 3;
-  width: 22px;
-  height: 22px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: none;
   background: none;
@@ -1975,20 +1980,39 @@
   cursor: pointer;
 }
 
-.reader-pin-dot {
+.reader-pin-medallion {
   display: block;
-  width: 14px;
-  height: 14px;
-  margin: 4px;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
   border: 2.5px solid #fffdf8;
   border-radius: 50%;
-  box-shadow: 0 2px 6px rgba(20, 22, 18, 0.35);
-  transition: transform 0.15s ease;
+  background: #e9e1d2;
+  box-shadow:
+    0 0 0 2px var(--pin-color),
+    0 8px 16px -7px rgba(25, 22, 16, 0.5);
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.16s ease;
+  pointer-events: none;
 }
 
-.reader-pin:hover .reader-pin-dot,
-.reader-pin:focus-visible .reader-pin-dot {
-  transform: scale(1.2);
+.reader-pin-dot {
+  position: absolute;
+  right: -1px;
+  bottom: 0;
+  width: 13px;
+  height: 13px;
+  border: 2.5px solid #fffdf8;
+  border-radius: 50%;
+  background: var(--pin-color);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.reader-pin:hover .reader-pin-medallion,
+.reader-pin:focus-visible .reader-pin-medallion {
+  transform: translateY(-2px) scale(1.05);
 }
 
 .reader-pin-label {
@@ -2006,29 +2030,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   box-shadow: var(--shadow-sm);
+  pointer-events: none;
 }
 
 .reader-pin.side-below .reader-pin-label {
-  top: 24px;
+  top: calc(100% + 5px);
   left: 50%;
   transform: translateX(-50%);
 }
 
 .reader-pin.side-above .reader-pin-label {
-  bottom: 24px;
+  bottom: calc(100% + 5px);
   left: 50%;
   transform: translateX(-50%);
 }
 
 .reader-pin.side-left .reader-pin-label {
   top: 50%;
-  right: 24px;
+  right: calc(100% + 5px);
   transform: translateY(-50%);
 }
 
 .reader-pin.side-right .reader-pin-label {
   top: 50%;
-  left: 24px;
+  left: calc(100% + 5px);
   transform: translateY(-50%);
 }
 
@@ -2585,9 +2610,28 @@
     height: 280px;
   }
 
+  .reader-pin {
+    width: 38px;
+    height: 38px;
+  }
+
+  .reader-pin-dot {
+    width: 11px;
+    height: 11px;
+    border-width: 2px;
+  }
+
+  /* Sur mobile, les étiquettes surchargent la carte : elles apparaissent au toucher. */
   .reader-pin-label {
-    max-width: 120px;
+    display: none;
+    max-width: 112px;
     font-size: 10px;
+  }
+
+  .reader-pin.active .reader-pin-label,
+  .reader-pin:hover .reader-pin-label,
+  .reader-pin:focus-visible .reader-pin-label {
+    display: block;
   }
 
   .reader-tl-item {
@@ -2858,6 +2902,11 @@
 .reader-map .reader-pin,
 .reader-map .reader-map-north {
   z-index: 5;
+}
+
+.reader-map .reader-pin:hover,
+.reader-map .reader-pin:focus-visible {
+  z-index: 6;
 }
 
 .reader-place-links {

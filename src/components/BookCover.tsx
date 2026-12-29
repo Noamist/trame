@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CoverTheme } from '../types';
 import { COVER_THEMES } from '../lib/constants';
 import { cx } from '../lib/utils';
@@ -133,14 +134,26 @@ export function BookCover({
   size = 'md',
   className,
 }: BookCoverProps) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [coverImage]);
+
   return (
     <div
       className={cx('book-cover', `book-cover-${size}`, className)}
       role="img"
       aria-label={`Couverture de ${title || 'votre roman'}`}
     >
-      {coverImage ? (
-        <img className="cover-img" src={coverImage} alt="" draggable={false} />
+      {coverImage && !imageFailed ? (
+        <img
+          className="cover-img"
+          src={coverImage}
+          alt=""
+          draggable={false}
+          onError={() => setImageFailed(true)}
+        />
       ) : (
         <CoverArt theme={coverTheme} />
       )}
