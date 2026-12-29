@@ -31,7 +31,8 @@ jobs:
           done
           ls -l /tmp/trame-source.tar.gz
           gzip -t /tmp/trame-source.tar.gz
-          tar -tzf /tmp/trame-source.tar.gz | grep -q '^src/lib/reader.ts$'
+          tar -tzf /tmp/trame-source.tar.gz > /tmp/trame-source.list
+          grep -q '^src/lib/reader.ts$' /tmp/trame-source.list
       - name: Extraire et vérifier
         run: |
           set -euo pipefail
