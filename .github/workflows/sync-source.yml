@@ -19,8 +19,18 @@ jobs:
       - name: Télécharger l'archive source
         run: |
           set -euo pipefail
-          curl -fsSL -H "Accept: application/octet-stream" "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=${{ github.run_id }}" -o /tmp/trame-source.tar.gz
+          for attempt in $(seq 1 12); do
+            url="https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=${{ github.run_id }}-${attempt}-${RANDOM}"
+            curl -fsSL -H "Accept: application/octet-stream" "$url" -o /tmp/trame-source.tar.gz || true
+            if gzip -t /tmp/trame-source.tar.gz 2>/dev/null; then
+              echo "Archive valide à l'essai $attempt"
+              break
+            fi
+            echo "Essai $attempt : archive indisponible ($(stat -c%s /tmp/trame-source.tar.gz 2>/dev/null || echo 0) octets)"
+            sleep 5
+          done
           ls -l /tmp/trame-source.tar.gz
+          gzip -t /tmp/trame-source.tar.gz
           tar -tzf /tmp/trame-source.tar.gz | grep -q '^src/lib/reader.ts$'
       - name: Extraire et vérifier
         run: |
