@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sanitizeProject } from '../src/lib/migrations.ts';
+import { SCHEMA_VERSION, sanitizeProject } from '../src/lib/migrations.ts';
 import {
   READER_FORMAT,
   buildReaderUrl,
@@ -433,4 +433,39 @@ test('les images importées peuvent être retirées du lien, pas les images dist
   const payload = createReaderPayload(stripped, makeConfig());
   assert.equal(payload.locks.length, 5);
   assert.equal(payload.project.title, project.title);
+});
+
+test('un ancien lien de lecture (projet v2, lieux en x/y) s’ouvre avec la carte par défaut', () => {
+  const project = makeProject();
+  const oldProject = {
+    ...project,
+    schemaVersion: 2,
+    places: project.places.map((place, index) => ({
+      ...place,
+      x: index === 0 ? 22 : 76,
+      y: index === 0 ? 31 : 64,
+    })),
+  };
+  delete oldProject.maps;
+  delete oldProject.placeLinks;
+  const parsed = parseReaderPayload({
+    format: READER_FORMAT,
+    version: 1,
+    project: oldProject,
+    codes: [],
+    locks: [],
+  });
+  assert.equal(parsed.project.schemaVersion, SCHEMA_VERSION);
+  assert.equal(parsed.project.maps.length, 1);
+  assert.equal(parsed.project.maps[0].name, 'Carte du récit');
+  assert.equal(parsed.project.maps[0].theme, 'cote');
+  assert.deepEqual(parsed.project.maps[0].pins, [
+    { placeId: 'l1', x: 22, y: 31 },
+    { placeId: 'l2', x: 76, y: 64 },
+  ]);
+  assert.deepEqual(parsed.project.placeLinks, []);
+  assert.equal('x' in parsed.project.places[0], false);
+  assert.equal(parsed.project.places.length, 2);
+  // Les titres et verrous restent valides après migration.
+  assert.equal(parsed.project.places[1].name, 'Le Phare');
 });

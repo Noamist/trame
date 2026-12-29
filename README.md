@@ -15,14 +15,14 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
 - **Vue d’ensemble** : couverture, synopsis, statistiques, courbe de tension, feuille de route, personnages clés, notes récentes, jalons et guide de démarrage en cinq gestes.
 - **Trame narrative** : plateau par actes avec glisser-déposer, scènes détaillées (résumé, statut, intensité, point de vue, personnages, lieu, image), courbe narrative interactive.
 - **Personnages** : graphe relationnel SVG (nœuds déplaçables, liens étiquetés), galerie de cartes, recherche, fiches complètes avec portrait.
-- **Lieux** : carte du récit avec épingles déplaçables, fiche de lieu (type, accroche, description, ambiance, image, couleur), galerie filtrable, liens vers les personnages, les scènes et les événements.
+- **Lieux** : plusieurs cartes du récit par projet (nom, description et ambiance : côte et mer, campagne, ville, intérieur, parchemin), chacune avec ses propres épingles déplaçables. Un lieu créé est posé sur la carte active ; on peut ajouter un lieu existant à une carte ou l’en retirer sans supprimer sa fiche. Les **liens entre lieux** (route, proximité, passage, séparation, autre, avec étiquette facultative) se créent par la fiche d’un lieu, par un clic sur un lien de la carte ou en mode « Relier deux lieux » en deux clics ; ils s’affichent sur toutes les cartes où les deux lieux sont placés. Fiche de lieu (type, accroche, description, ambiance, image, couleur) avec la liste de ses liens, galerie filtrable, liens vers les personnages, les scènes et les événements.
 - **Chronologie** : frise verticale filtrable et vue « Ordre du récit » pour comparer temps de l’histoire et temps du lecteur.
 - **Carnet de notes** : notes couleur papier, épinglage, catégories, recherche, association à un chapitre ou à un personnage.
 - **Partage en images** : génère une image PNG (1200 × 1500 px) par catégorie (projet, trame narrative, personnages, lieux, chronologie, carnet de notes) et une image par carte (chaque scène, personnage, lieu, événement, note). Sélection multiple, téléchargement d’une image ou de la sélection entière en ZIP, partage natif sur les appareils compatibles. Les catégories longues sont découpées en plusieurs pages.
 - **Partage en lecture seule avec codes** : crée un lien vers le site qui affiche le projet en lecture seule, avec tout ou partie du contenu masqué par des codes. Le lecteur découvre les informations petit à petit en entrant les codes fournis par l’auteur, sans jamais pouvoir modifier le projet.
   - **Ce qui peut être verrouillé** : une section entière (vue d’ensemble, trame narrative, personnages, lieux, chronologie, carnet de notes), une carte précise (scène, personnage, lieu, événement, note) ou un champ sensible (synopsis, résumé d’une scène, description, motivation, secret ou arc d’un personnage, description ou ambiance d’un lieu, description d’un événement, contenu d’une note).
   - **Codes** : un code révèle tous les contenus qui lui sont associés (plusieurs codes permettent un déverrouillage progressif). Ils sont générés au format `XXX-XXX` (sans caractères ambigus), modifiables, et comparés sans tenir compte des majuscules, accents, espaces ni tirets. Les codes sans contenu associé ne sont pas inclus dans le lien.
-  - **Côté lecteur** : le lien s’ouvre sur `index.html#lecture=…`. Le lecteur voit un badge « Lecture seule » et un bouton « Déverrouiller » ; les contenus cachés n’apparaissent jamais dans la page avant leur code (titres, noms et textes compris). Les codes trouvés sont mémorisés dans le navigateur pour ce lien ; « Tout reverrouiller » efface cette progression.
+  - **Côté lecteur** : le lien s’ouvre sur `index.html#lecture=…`. Le lecteur voit un badge « Lecture seule » et un bouton « Déverrouiller » ; les contenus cachés n’apparaissent jamais dans la page avant leur code (titres, noms et textes compris). Les codes trouvés sont mémorisés dans le navigateur pour ce lien ; « Tout reverrouiller » efface cette progression. Dans la section Lieux, le lecteur retrouve les cartes du projet (onglets), les épingles des lieux visibles et les liens entre deux lieux visibles ; un lieu verrouillé et ses liens restent masqués. Les liens de lecture créés avant la v1.4.0 (projet en schéma 2, sans cartes) s’ouvrent avec la carte par défaut.
   - **Images importées** : les images collées ou importées (data URLs) sont retirées du lien par défaut pour le garder court ; une case « Inclure les images importées » permet de les garder. Les images distantes ou relatives (comme celles de la démo) restent toujours incluses. Au-delà de 50 000 caractères, un avertissement signale un lien long.
   - **Stockage** : la configuration des codes et verrous est enregistrée par projet dans `trame.reader-config.v1` ; les codes déverrouillés par le lecteur sont stockés par empreinte de lien dans `trame.reader.v1`. Cette configuration ne fait pas partie du format du projet : `SCHEMA_VERSION` reste inchangé.
 - **Multi-projets** : création, modification, suppression, import et export JSON, sauvegarde automatique dans le stockage local du navigateur.
@@ -30,7 +30,7 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
 
 ## Compatibilité des versions (exports, imports, sauvegardes)
 
-Le format des données est versionné (`SCHEMA_VERSION`, actuellement **2**) et toutes les évolutions passent par `src/lib/migrations.ts`.
+Le format des données est versionné (`SCHEMA_VERSION`, actuellement **3**) et toutes les évolutions passent par `src/lib/migrations.ts`.
 
 Principe :
 
@@ -42,10 +42,11 @@ Principe :
 Exemples garantis :
 
 - Un export **v1** (sans lieux) s’importe dans la version actuelle. Les lieux saisis à la main dans les scènes et les événements deviennent automatiquement des fiches lieux liées.
-- Un export **v2** se réimporte à l’identique (aller-retour fidèle).
+- Un export **v2** (lieux avec position `x`/`y`, sans cartes) est migré sans perte : chaque lieu devient une épingle de la carte par défaut « Carte du récit », à sa position d’origine. C’était aussi le format des sauvegardes locales écrites par la version 1.3.0.
+- Un export **v3** (cartes multiples et liens entre lieux) se réimporte à l’identique (aller-retour fidèle).
 - Un export d’une **version future** (ex. v99) est adapté avec les champs connus ; l’utilisateur est prévenu que le fichier vient d’une version plus récente.
 - Un ancien projet **brut** (sans en-tête) ou un export sans numéro de version reste lisible.
-- Les exports v2 restent lisibles par une ancienne version du logiciel, qui ignore simplement les champs qu’elle ne connaît pas.
+- Les exports v3 restent lisibles par la version 1.3.0 du logiciel, qui ignore simplement les cartes et les liens entre lieux (les fiches lieux restent intactes).
 
 Pour faire évoluer le format : incrémenter `SCHEMA_VERSION`, ajouter l’étape de migration `N → N+1` dans `MIGRATIONS`, compléter `sanitizeProject`, puis ajouter un test dans `scripts/test-schema.mjs`. Ne jamais modifier une étape déjà publiée.
 
@@ -89,7 +90,7 @@ index.html
 src/
   App.tsx, main.tsx, store.tsx, types.ts, index.css
   pages/        Overview, Story, Characters, Places, Timeline, Notes
-  components/   BookCover, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
+  components/   BookCover, MapBackdrop, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
   reader/       ReaderApp.tsx (application de lecture seule affichée par les liens #lecture=)
   reader.css    styles du partage en lecture seule et de la vue lecteur
   lib/          constants, demo, migrations, reader (partage + codes), share, utils

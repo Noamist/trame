@@ -15,6 +15,7 @@ import {
   DoorOpen,
   Landmark,
   LayoutGrid,
+  Link2,
   Map as MapIcon,
   MapPin,
   Pencil,
@@ -25,18 +26,40 @@ import {
   Trash2,
   Trees,
   Users,
+  X,
 } from 'lucide-react';
-import type { Character, Place, PlaceType, Project } from '../types';
-import { EVENT_TYPES, PLACE_COLORS, PLACE_TYPES, PLACE_TYPE_ORDER, STATUSES } from '../lib/constants';
+import type {
+  Character,
+  MapTheme,
+  Place,
+  PlaceLink,
+  PlaceLinkType,
+  PlacePin,
+  PlaceType,
+  Project,
+  StoryMap,
+} from '../types';
+import {
+  EVENT_TYPES,
+  MAP_THEMES,
+  MAP_THEME_ORDER,
+  PLACE_COLORS,
+  PLACE_LINK_TYPES,
+  PLACE_LINK_TYPE_ORDER,
+  PLACE_TYPES,
+  PLACE_TYPE_ORDER,
+  STATUSES,
+} from '../lib/constants';
 import { useApp } from '../store';
 import {
   clamp,
   cx,
   formatShortEventDate,
   normalizePlaceName,
+  placeLinkCurve,
   plural,
   sortedChapters,
-  suggestPlacePosition,
+  suggestMapPinPosition,
   uid,
 } from '../lib/utils';
 import {
@@ -50,6 +73,7 @@ import {
   ViewToggle,
 } from '../components/ui';
 import { PlaceArt } from '../components/PlaceArt';
+import { MapBackdrop, MapCompass } from '../components/MapBackdrop';
 
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                     */
@@ -62,6 +86,9 @@ interface PlacePosition {
 
 const EMPTY_PLACES: Place[] = [];
 const EMPTY_CHARACTERS: Character[] = [];
+const EMPTY_MAPS: StoryMap[] = [];
+const EMPTY_PINS: PlacePin[] = [];
+const EMPTY_LINKS: PlaceLink[] = [];
 
 const PLACE_ICONS: Record<PlaceType, typeof MapPin> = {
   ville: Building2,
@@ -73,15 +100,35 @@ const PLACE_ICONS: Record<PlaceType, typeof MapPin> = {
 
 const FILTER_ORDER: PlaceType[] = PLACE_TYPE_ORDER;
 
+/** Pointillés du trait de chaque type de lien sur la carte. */
+const LINK_DASH: Record<PlaceLinkType, string | undefined> = {
+  route: undefined,
+  proximite: '0.5 6',
+  passage: '7 5',
+  frontiere: '10 4 2 4',
+  autre: '2 4',
+};
+
+/** Retire un lieu du projet : fiches, cartes (épingles) et liens entre lieux. */
 function removePlaceFromProject(project: Project, placeId: string): Project {
   return {
     ...project,
     places: project.places.filter((item) => item.id !== placeId),
+    maps: project.maps.map((map) =>
+      map.pins.some((pin) => pin.placeId === placeId)
+        ? { ...map, pins: map.pins.filter((pin) => pin.placeId !== placeId) }
+        : map,
+    ),
+    placeLinks: project.placeLinks.filter((link) => link.fromId !== placeId && link.toId !== placeId),
     chapters: project.chapters.map((chapter) =>
       chapter.placeId === placeId ? { ...chapter, placeId: '' } : chapter,
     ),
     events: project.events.map((event) => (event.placeId === placeId ? { ...event, placeId: '' } : event)),
   };
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
 }
 
 function PlaceTypeBadge({ type }: { type: PlaceType }) {
@@ -92,6 +139,17 @@ function PlaceTypeBadge({ type }: { type: PlaceType }) {
       <Icon size={12} strokeWidth={2} />
       {meta.label}
     </span>
+  );
+}
+
+/** Petit échantillon de trait pour un type de lien entre lieux. */
+function LinkSample({ type }: { type: PlaceLinkType }) {
+  return (
+    <i
+      className={cx('place-link-swatch', `type-${type}`)}
+      style={{ color: PLACE_LINK_TYPES[type].color }}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -106,7 +164,7 @@ function PlaceModal({
 }: {
   place: Place | null;
   onClose: () => void;
-  onSaved: (id: string) => void;
+  onSaved: (id: string, created: boolean) => void;
 }) {
   const { activeProject, updateProject, notify } = useApp();
   const formId = 'place-form';
@@ -164,7 +222,6 @@ function PlaceModal({
     const oldName = place?.name ?? '';
     const id = place?.id ?? uid('lieu');
     const now = Date.now();
-    const position = place ? { x: place.x, y: place.y } : suggestPlacePosition(activeProject.places);
     const validCharacterIds = characterIds.filter((cid) =>
       activeProject.characters.some((character) => character.id === cid),
     );
@@ -177,8 +234,6 @@ function PlaceModal({
       ambiance: ambiance.trim(),
       image,
       color,
-      x: position.x,
-      y: position.y,
       characterIds: validCharacterIds,
       createdAt: place?.createdAt ?? now,
       updatedAt: now,
@@ -235,8 +290,12 @@ function PlaceModal({
       }),
     }));
 
-    notify(place ? 'Lieu mis à jour.' : 'Lieu ajouté à votre histoire.');
-    onSaved(id);
+    notify(
+      place
+        ? 'Lieu mis à jour.'
+        : 'Lieu ajouté à votre histoire et posé sur la carte active.',
+    );
+    onSaved(id, !place);
     onClose();
   }
 
@@ -457,11 +516,11 @@ function PlaceModal({
           message={
             <>
               <p>
-                <strong>« {place.name} »</strong> sera retiré de la carte et de vos fiches.
+                <strong>« {place.name} »</strong> sera retiré de vos cartes et de vos fiches.
               </p>
               <p className="confirm-hint">
                 Les scènes et les événements qui s’y déroulent restent intacts : ils perdent simplement leur lien avec
-                ce lieu.
+                ce lieu. Les liens entre lieux qui partent de ce lieu sont aussi retirés.
               </p>
             </>
           }
@@ -475,91 +534,540 @@ function PlaceModal({
 }
 
 /* -------------------------------------------------------------------------- */
-/* Fond de carte décoratif                                                     */
+/* Modale de carte                                                             */
 /* -------------------------------------------------------------------------- */
 
-function MapBackdrop() {
+function MapModal({
+  map,
+  canDelete,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  map: StoryMap | null;
+  canDelete: boolean;
+  onClose: () => void;
+  onSaved: (id: string) => void;
+  onDeleted: () => void;
+}) {
+  const { activeProject, updateProject, notify } = useApp();
+  const formId = 'map-form';
+  const [name, setName] = useState(map?.name ?? '');
+  const [description, setDescription] = useState(map?.description ?? '');
+  const [theme, setTheme] = useState<MapTheme>(map?.theme ?? 'cote');
+  const [nameError, setNameError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  if (!activeProject) return null;
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim()) {
+      setNameError('Donnez un nom à cette carte.');
+      return;
+    }
+    if (!activeProject) return;
+    const now = Date.now();
+    if (map) {
+      updateProject((project) => ({
+        ...project,
+        maps: project.maps.map((item) =>
+          item.id === map.id
+            ? { ...item, name: name.trim(), description: description.trim(), theme, updatedAt: now }
+            : item,
+        ),
+      }));
+      notify('Carte mise à jour.');
+      onSaved(map.id);
+    } else {
+      const next: StoryMap = {
+        id: uid('carte'),
+        name: name.trim(),
+        description: description.trim(),
+        theme,
+        pins: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      updateProject((project) => ({ ...project, maps: [...project.maps, next] }));
+      notify('Nouvelle carte créée.');
+      onSaved(next.id);
+    }
+    onClose();
+  }
+
+  function handleDelete() {
+    if (!map || !canDelete) return;
+    updateProject((project) => ({ ...project, maps: project.maps.filter((item) => item.id !== map.id) }));
+    notify('Carte supprimée.');
+    onDeleted();
+    onClose();
+  }
+
   return (
-    <svg className="place-map-bg" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="place-map-sea" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#dfeaeb" stopOpacity="0.85" />
-          <stop offset="1" stopColor="#c3d6d9" stopOpacity="0.75" />
-        </linearGradient>
-      </defs>
-      {/* mer */}
-      <path
-        d="M500 600 C 548 552 534 512 600 476 C 686 428 744 454 808 400 C 872 346 896 300 1000 268 L1000 600 Z"
-        fill="url(#place-map-sea)"
-      />
-      <path
-        d="M500 600 C 548 552 534 512 600 476 C 686 428 744 454 808 400 C 872 346 896 300 1000 268"
-        fill="none"
-        stroke="#a9c1c3"
-        strokeWidth="2.5"
-        opacity="0.8"
-      />
-      <g fill="none" stroke="#ffffff" strokeWidth="3" strokeLinecap="round" opacity="0.6">
-        <path d="M742 548 C 762 536 782 536 802 548" />
-        <path d="M820 512 C 838 501 856 501 874 512" />
-        <path d="M878 552 C 894 543 910 543 926 552" />
-        <path d="M904 356 C 920 348 936 348 952 356" />
-        <path d="M646 452 C 662 444 678 444 694 452" />
-      </g>
+    <>
+      <Modal
+        title={map ? 'Modifier la carte' : 'Nouvelle carte'}
+        subtitle={
+          map
+            ? 'Changez son nom, son ambiance ou sa description.'
+            : 'Créez une carte pour un autre point de vue : le port, un quartier, l’intérieur d’un bâtiment…'
+        }
+        icon={<MapIcon size={19} />}
+        onClose={onClose}
+        size="md"
+        footer={
+          <>
+            {map && canDelete && (
+              <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={15} /> Supprimer
+              </button>
+            )}
+            <span className="modal-foot-spacer" />
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Annuler
+            </button>
+            <button type="submit" form={formId} className="btn btn-primary">
+              <Check size={16} /> {map ? 'Enregistrer la carte' : 'Créer la carte'}
+            </button>
+          </>
+        }
+      >
+        <form id={formId} className="form-stack" onSubmit={handleSubmit} noValidate>
+          <Field label="Nom de la carte" required error={nameError}>
+            <input
+              className={cx('input input-lg', nameError && 'has-error')}
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (nameError) setNameError('');
+              }}
+              placeholder="Ex. Valmore et sa côte, Le port, Plan du phare…"
+              maxLength={80}
+              data-autofocus
+            />
+          </Field>
 
-      {/* courbes de niveau */}
-      <g fill="none" stroke="#d6c6a9" strokeWidth="2" opacity="0.8">
-        <path d="M80 150 C 140 68 296 58 376 118 C 448 172 418 262 318 282 C 218 302 70 250 80 150 Z" />
-        <path d="M124 154 C 172 98 286 94 342 138 C 394 178 366 234 298 248 C 218 264 116 226 124 154 Z" />
-        <path d="M486 112 C 548 60 672 66 724 120 C 768 166 738 230 648 242 C 556 254 444 190 486 112 Z" />
-        <path d="M530 118 C 580 82 654 88 686 126 C 716 160 692 204 626 212 C 558 220 498 168 530 118 Z" />
-        <path d="M40 452 C 90 396 190 400 236 446 C 276 486 252 542 178 554 C 102 566 0 522 40 452 Z" />
-        <path d="M392 348 C 440 300 536 302 576 346 C 612 386 588 436 518 446 C 448 456 352 408 392 348 Z" />
-        <path d="M424 350 C 462 320 520 322 544 350 C 568 378 550 410 506 416 C 458 422 396 388 424 350 Z" />
-      </g>
+          <Field label="Description" hint="Facultatif. À quoi sert cette carte ?">
+            <textarea
+              className="textarea"
+              rows={2}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Ex. Les lieux du port et leurs accès."
+              maxLength={240}
+            />
+          </Field>
 
-      {/* chemins pointillés */}
-      <g fill="none" stroke="#bcab8e" strokeWidth="3" strokeLinecap="round" strokeDasharray="1 12" opacity="0.9">
-        <path d="M52 336 C 190 300 280 356 420 318 C 520 290 560 218 664 190" />
-        <path d="M132 520 C 256 468 328 500 448 440 C 540 394 562 342 606 318" />
-        <path d="M236 96 C 300 180 260 250 344 320 C 420 384 520 400 640 420" />
-      </g>
+          <Field label="Ambiance de la carte" hint="Le fond de carte change selon le décor choisi.">
+            <div className="map-theme-grid" role="group" aria-label="Ambiance de la carte">
+              {MAP_THEME_ORDER.map((key) => {
+                const meta = MAP_THEMES[key];
+                const active = theme === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={cx('map-theme-option', active && 'active')}
+                    style={active ? { borderColor: meta.accent } : undefined}
+                    onClick={() => setTheme(key)}
+                    aria-pressed={active}
+                  >
+                    <span className={cx('map-theme-preview', `theme-${key}`)} aria-hidden="true" />
+                    <span className="map-theme-text">
+                      <strong>{meta.label}</strong>
+                      <small>{meta.description}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
 
-      {/* petits massifs */}
-      <g fill="none" stroke="#c9b795" strokeWidth="2.2" strokeLinecap="round" opacity="0.75">
-        <path d="M700 300 L722 276 L742 300" />
-        <path d="M722 300 L744 270 L768 300" />
-        <path d="M232 150 L252 128 L270 150" />
-        <path d="M252 150 L272 124 L294 150" />
-      </g>
-    </svg>
+          {map && (
+            <p className="field-hint map-modal-note">
+              {canDelete
+                ? 'Supprimer une carte retire ses épingles. Vos fiches lieux et les liens entre lieux restent intacts.'
+                : 'Votre projet garde toujours au moins une carte.'}
+            </p>
+          )}
+        </form>
+      </Modal>
+
+      {map && (
+        <ConfirmDialog
+          open={confirmDelete}
+          title="Supprimer cette carte ?"
+          message={
+            <>
+              <p>
+                <strong>« {map.name} »</strong> et ses épingles seront supprimés.
+              </p>
+              <p className="confirm-hint">
+                Vos fiches lieux restent dans la galerie et sur vos autres cartes. Les liens entre lieux sont conservés.
+              </p>
+            </>
+          }
+          confirmLabel="Supprimer la carte"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={handleDelete}
+        />
+      )}
+    </>
   );
 }
 
-function MapCompass() {
+/* -------------------------------------------------------------------------- */
+/* Modale de lien entre lieux                                                  */
+/* -------------------------------------------------------------------------- */
+
+function PlaceLinkModal({
+  link,
+  preset,
+  onClose,
+}: {
+  link: PlaceLink | null;
+  preset?: { fromId: string; toId: string };
+  onClose: () => void;
+}) {
+  const { activeProject, updateProject, notify } = useApp();
+  const formId = 'place-link-form';
+  const places = activeProject?.places ?? EMPTY_PLACES;
+  const placeLinks = activeProject?.placeLinks ?? EMPTY_LINKS;
+
+  const initialFrom =
+    link?.fromId ?? (preset?.fromId && places.some((place) => place.id === preset.fromId) ? preset.fromId : places[0]?.id) ?? '';
+  const initialTo =
+    link?.toId ??
+    (preset?.toId && preset.toId !== initialFrom && places.some((place) => place.id === preset.toId)
+      ? preset.toId
+      : places.find((place) => place.id !== initialFrom)?.id) ??
+    '';
+  const [fromId, setFromId] = useState(initialFrom);
+  const [toId, setToId] = useState(initialTo);
+  const [type, setType] = useState<PlaceLinkType>(link?.type ?? 'route');
+  const [label, setLabel] = useState(link?.label ?? '');
+  const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  if (!activeProject) return null;
+
+  const fromPlace = places.find((place) => place.id === fromId);
+  const toPlace = places.find((place) => place.id === toId);
+  const meta = PLACE_LINK_TYPES[type];
+  const previewLabel = (label.trim() || meta.label).slice(0, 28);
+
+  function handleFromChange(value: string) {
+    setFromId(value);
+    if (value === toId) {
+      const alternative = places.find((place) => place.id !== value);
+      setToId(alternative?.id ?? '');
+    }
+    setError('');
+  }
+
+  function handleToChange(value: string) {
+    setToId(value);
+    if (value === fromId) {
+      const alternative = places.find((place) => place.id !== value);
+      setFromId(alternative?.id ?? '');
+    }
+    setError('');
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!fromId || !toId) {
+      setError('Choisissez deux lieux.');
+      return;
+    }
+    if (fromId === toId) {
+      setError('Choisissez deux lieux différents.');
+      return;
+    }
+    const duplicate = placeLinks.some(
+      (item) => item.id !== link?.id && pairKey(item.fromId, item.toId) === pairKey(fromId, toId),
+    );
+    if (duplicate) {
+      setError('Ces deux lieux sont déjà reliés. Modifiez le lien existant.');
+      return;
+    }
+    const data = { fromId, toId, type, label: label.trim() };
+    if (link) {
+      updateProject((project) => ({
+        ...project,
+        placeLinks: project.placeLinks.map((item) => (item.id === link.id ? { ...item, ...data } : item)),
+      }));
+      notify('Lien mis à jour.');
+    } else {
+      const id = uid('liend');
+      updateProject((project) => ({
+        ...project,
+        placeLinks: [...project.placeLinks, { ...data, id, createdAt: Date.now() }],
+      }));
+      notify('Lien ajouté entre les lieux.');
+    }
+    onClose();
+  }
+
+  function handleDelete() {
+    if (!link) return;
+    updateProject((project) => ({
+      ...project,
+      placeLinks: project.placeLinks.filter((item) => item.id !== link.id),
+    }));
+    notify('Lien supprimé.');
+    onClose();
+  }
+
   return (
-    <div className="place-map-compass" aria-hidden="true">
-      <svg viewBox="0 0 80 80" width="62" height="62" fill="none">
-        <circle cx="40" cy="40" r="31" stroke="#b9a888" strokeWidth="1.2" strokeDasharray="2 5" />
-        <circle cx="40" cy="40" r="22" stroke="#c9b999" strokeWidth="1" />
-        <path
-          d="M40 8 L45 35 L72 40 L45 45 L40 72 L35 45 L8 40 L35 35 Z"
-          fill="#f7f0e2"
-          stroke="#a89370"
-          strokeWidth="1.2"
-          strokeLinejoin="round"
+    <>
+      <Modal
+        title={link ? 'Modifier le lien' : 'Relier deux lieux'}
+        subtitle={
+          link
+            ? 'Ajustez la nature et l’étiquette de ce lien.'
+            : 'Dites comment ces deux lieux communiquent : route, passage, proximité…'
+        }
+        icon={<Link2 size={19} />}
+        onClose={onClose}
+        size="md"
+        footer={
+          <>
+            {link && (
+              <button type="button" className="btn btn-danger-ghost" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={15} /> Supprimer
+              </button>
+            )}
+            <span className="modal-foot-spacer" />
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Annuler
+            </button>
+            <button type="submit" form={formId} className="btn btn-primary" disabled={places.length < 2}>
+              <Link2 size={16} /> {link ? 'Enregistrer le lien' : 'Créer le lien'}
+            </button>
+          </>
+        }
+      >
+        <form id={formId} className="form-stack" onSubmit={handleSubmit} noValidate>
+          {places.length < 2 ? (
+            <p className="inline-empty">Créez au moins deux lieux pour pouvoir les relier.</p>
+          ) : (
+            <>
+              <div className="form-row">
+                <Field label="Lieu de départ">
+                  <select className="select" value={fromId} onChange={(event) => handleFromChange(event.target.value)}>
+                    {places.map((place) => (
+                      <option key={place.id} value={place.id}>
+                        {place.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Lieu d’arrivée">
+                  <select className="select" value={toId} onChange={(event) => handleToChange(event.target.value)}>
+                    {places.map((place) => (
+                      <option key={place.id} value={place.id}>
+                        {place.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+
+              {error && (
+                <p className="place-link-error" role="alert">
+                  {error}
+                </p>
+              )}
+
+              {fromPlace && toPlace && fromPlace.id !== toPlace.id && (
+                <div className="place-link-preview" style={{ background: meta.bg }}>
+                  <span className="place-link-preview-place">
+                    <i style={{ background: fromPlace.color }} />
+                    <strong>{fromPlace.name}</strong>
+                  </span>
+                  <span className="place-link-preview-line">
+                    <LinkSample type={type} />
+                    <em style={{ color: meta.color }}>{previewLabel}</em>
+                    <LinkSample type={type} />
+                  </span>
+                  <span className="place-link-preview-place">
+                    <i style={{ background: toPlace.color }} />
+                    <strong>{toPlace.name}</strong>
+                  </span>
+                </div>
+              )}
+
+              <Field label="Nature du lien">
+                <div className="place-link-type-grid" role="group" aria-label="Nature du lien">
+                  {PLACE_LINK_TYPE_ORDER.map((key) => {
+                    const item = PLACE_LINK_TYPES[key];
+                    const active = type === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={cx('place-link-type-option', active && 'active')}
+                        style={active ? { borderColor: item.color, background: item.bg, color: item.color } : undefined}
+                        onClick={() => setType(key)}
+                        aria-pressed={active}
+                      >
+                        <LinkSample type={key} />
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="field-hint place-link-type-hint">{meta.description}</p>
+              </Field>
+
+              <Field
+                label="Étiquette du lien"
+                hint="Facultatif. Laissez vide pour afficher le type de lien sur la carte."
+              >
+                <input
+                  className="input"
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                  placeholder="Ex. 20 min à pied, sentier des douaniers, souterrain oublié…"
+                  maxLength={48}
+                />
+              </Field>
+
+              <p className="field-hint place-link-note">
+                Le lien s’affiche sur les cartes où les deux lieux sont placés.
+              </p>
+            </>
+          )}
+        </form>
+      </Modal>
+
+      {link && (
+        <ConfirmDialog
+          open={confirmDelete}
+          title="Supprimer ce lien ?"
+          message={
+            <>
+              <p>
+                Le lien entre <strong>« {fromPlace?.name ?? 'ce lieu'} »</strong> et{' '}
+                <strong>« {toPlace?.name ?? 'ce lieu'} »</strong> sera supprimé de toutes les cartes.
+              </p>
+              <p className="confirm-hint">Les deux lieux et leurs fiches restent intacts.</p>
+            </>
+          }
+          confirmLabel="Supprimer le lien"
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={handleDelete}
         />
-        <path d="M40 8 L45 35 L40 40 Z" fill="#c55532" stroke="#a84325" strokeWidth="0.8" />
-        <path d="M40 8 L35 35 L40 40 Z" fill="#e0d2b8" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M40 72 L45 45 L40 40 Z" fill="#d8c8ac" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M40 72 L35 45 L40 40 Z" fill="#f7f0e2" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M72 40 L45 45 L40 40 Z" fill="#e0d2b8" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M8 40 L35 35 L40 40 Z" fill="#d8c8ac" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M8 40 L35 45 L40 40 Z" fill="#f7f0e2" stroke="#a89370" strokeWidth="0.8" />
-        <path d="M72 40 L45 35 L40 40 Z" fill="#f7f0e2" stroke="#a89370" strokeWidth="0.8" />
-        <circle cx="40" cy="40" r="3.2" fill="#a89370" />
-      </svg>
-    </div>
+      )}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modale d'ajout de lieux à une carte                                         */
+/* -------------------------------------------------------------------------- */
+
+function AddPlacesModal({
+  map,
+  onClose,
+  onAdd,
+  onCreatePlace,
+}: {
+  map: StoryMap;
+  onClose: () => void;
+  onAdd: (placeIds: string[]) => void;
+  onCreatePlace: () => void;
+}) {
+  const { activeProject } = useApp();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+
+  if (!activeProject) return null;
+
+  const pinnedIds = new Set(map.pins.map((pin) => pin.placeId));
+  const available = activeProject.places.filter((place) => !pinnedIds.has(place.id));
+  const orderedSelection = available.filter((place) => selected.has(place.id)).map((place) => place.id);
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <Modal
+      title="Ajouter des lieux à la carte"
+      subtitle={`Choisissez les lieux à placer sur « ${map.name} ».`}
+      icon={<MapPin size={19} />}
+      onClose={onClose}
+      size="md"
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onCreatePlace}>
+            <Plus size={15} /> Créer un lieu
+          </button>
+          <span className="modal-foot-spacer" />
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Annuler
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={orderedSelection.length === 0}
+            onClick={() => onAdd(orderedSelection)}
+          >
+            <Check size={16} /> Ajouter{orderedSelection.length > 0 ? ` (${orderedSelection.length})` : ''}
+          </button>
+        </>
+      }
+    >
+      {available.length === 0 ? (
+        <div className="add-places-empty">
+          <span className="add-places-empty-icon">
+            <MapPin size={20} />
+          </span>
+          <strong>Tous vos lieux sont déjà sur cette carte.</strong>
+          <p>Créez un nouveau lieu pour l’ajouter, ou retirez un lieu de cette carte depuis sa fiche.</p>
+        </div>
+      ) : (
+        <>
+          <p className="add-places-hint">
+            Les lieux sont posés automatiquement sur un emplacement libre ; vous pourrez les déplacer ensuite.
+          </p>
+          <div className="add-places-list" role="group" aria-label="Lieux disponibles">
+            {available.map((place) => {
+              const active = selected.has(place.id);
+              const meta = PLACE_TYPES[place.type];
+              const Icon = PLACE_ICONS[place.type];
+              return (
+                <button
+                  key={place.id}
+                  type="button"
+                  className={cx('add-place-row', active && 'active')}
+                  onClick={() => toggle(place.id)}
+                  aria-pressed={active}
+                >
+                  <span className="add-place-check">{active && <Check size={12} strokeWidth={3.2} />}</span>
+                  <span className="add-place-art">
+                    <PlaceArt place={place} />
+                  </span>
+                  <span className="add-place-text">
+                    <strong>{place.name}</strong>
+                    <small style={{ color: meta.color }}>
+                      <Icon size={11} /> {meta.label}
+                    </small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -573,27 +1081,43 @@ export function PlacesPage() {
   const chapters = activeProject?.chapters ?? [];
   const events = activeProject?.events ?? [];
   const characters = activeProject?.characters ?? EMPTY_CHARACTERS;
+  const maps = activeProject?.maps ?? EMPTY_MAPS;
+  const placeLinks = activeProject?.placeLinks ?? EMPTY_LINKS;
 
   const [view, setView] = useState<'map' | 'gallery'>('map');
-  const [selectedId, setSelectedId] = useState<string | null>(places[0]?.id ?? null);
+  const [activeMapId, setActiveMapId] = useState<string | null>(maps[0]?.id ?? null);
+  const activeMap = maps.find((map) => map.id === activeMapId) ?? maps[0] ?? null;
+  const activeMapKey = activeMap?.id ?? '';
+  const activePins = activeMap?.pins ?? EMPTY_PINS;
+
+  const [selectedId, setSelectedId] = useState<string | null>(activePins[0]?.placeId ?? null);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null } | null>(null);
+  const [mapModal, setMapModal] = useState<{ map: StoryMap | null } | null>(null);
+  const [linkModal, setLinkModal] = useState<{ link: PlaceLink | null; preset?: { fromId: string; toId: string } } | null>(
+    null,
+  );
+  const [addPlacesOpen, setAddPlacesOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Place | null>(null);
+  const [deleteMapTarget, setDeleteMapTarget] = useState<StoryMap | null>(null);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<PlaceType | 'all'>('all');
   const [positions, setPositions] = useState<Record<string, PlacePosition>>(() => {
     const initial: Record<string, PlacePosition> = {};
-    (activeProject?.places ?? []).forEach((item) => {
-      initial[item.id] = { x: item.x, y: item.y };
+    activePins.forEach((pin) => {
+      initial[pin.placeId] = { x: pin.x, y: pin.y };
     });
     return initial;
   });
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [linkMode, setLinkMode] = useState(false);
+  const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
 
   const mapRef = useRef<HTMLDivElement>(null);
   const positionsRef = useRef(positions);
   positionsRef.current = positions;
   const dragRef = useRef<{
     id: string;
+    mapId: string;
     startX: number;
     startY: number;
     originX: number;
@@ -604,22 +1128,35 @@ export function PlacesPage() {
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  // Synchronise les positions locales avec les lieux du projet.
+  // Garde une carte active toujours valide (la dernière carte ne peut pas être supprimée).
   useEffect(() => {
-    setPositions((previous) => {
-      const next: Record<string, PlacePosition> = {};
-      places.forEach((place) => {
-        next[place.id] = previous[place.id] ?? { x: place.x, y: place.y };
-      });
-      return next;
-    });
-  }, [places]);
+    if (activeMapId && maps.some((map) => map.id === activeMapId)) return;
+    setActiveMapId(maps[0]?.id ?? null);
+  }, [maps, activeMapId]);
 
-  // Garde une sélection cohérente.
+  // Charge les positions des épingles de la carte active (elles sont propres à chaque carte).
   useEffect(() => {
-    if (selectedId && places.some((place) => place.id === selectedId)) return;
-    setSelectedId(places[0]?.id ?? null);
-  }, [places, selectedId]);
+    const next: Record<string, PlacePosition> = {};
+    activePins.forEach((pin) => {
+      next[pin.placeId] = { x: pin.x, y: pin.y };
+    });
+    setPositions(next);
+    setDraggingId(null);
+    dragRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMapKey, activePins]);
+
+  // Garde une sélection cohérente : un lieu présent sur la carte active.
+  useEffect(() => {
+    if (selectedId && activePins.some((pin) => pin.placeId === selectedId)) return;
+    setSelectedId(activePins[0]?.placeId ?? null);
+  }, [activePins, selectedId]);
+
+  // Quitte le mode « Relier » quand on change de carte.
+  useEffect(() => {
+    setLinkMode(false);
+    setLinkSourceId(null);
+  }, [activeMapKey]);
 
   // Ouvre la modale de création depuis les raccourcis (Vue d'ensemble, etc.).
   useEffect(() => {
@@ -629,7 +1166,39 @@ export function PlacesPage() {
     }
   }, [pendingCreate, consumeCreate, activeProject]);
 
-  if (!activeProject) return null;
+  if (!activeProject || !activeMap) return null;
+
+  const activeMapIndex = Math.max(
+    0,
+    maps.findIndex((map) => map.id === activeMap.id),
+  );
+  const pinnedPlaces = activePins
+    .map((pin) => {
+      const place = places.find((item) => item.id === pin.placeId);
+      return place ? { pin, place } : null;
+    })
+    .filter((item): item is { pin: PlacePin; place: Place } => item !== null);
+  const pinnedIds = new Set(activePins.map((pin) => pin.placeId));
+  const unpinnedPlaces = places.filter((place) => !pinnedIds.has(place.id));
+  const visibleLinks = placeLinks.filter((link) => pinnedIds.has(link.fromId) && pinnedIds.has(link.toId));
+  const linkPreviews = visibleLinks
+    .map((link) => {
+      const from = places.find((place) => place.id === link.fromId);
+      const to = places.find((place) => place.id === link.toId);
+      if (!from || !to) return null;
+      const fromPin = activePins.find((pin) => pin.placeId === link.fromId);
+      const toPin = activePins.find((pin) => pin.placeId === link.toId);
+      const fromPos = positions[link.fromId] ?? fromPin ?? { x: 50, y: 50 };
+      const toPos = positions[link.toId] ?? toPin ?? { x: 50, y: 50 };
+      return {
+        link,
+        from,
+        to,
+        curve: placeLinkCurve(fromPos, toPos),
+        meta: PLACE_LINK_TYPES[link.type],
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   const query = normalizePlaceName(search);
   const filteredPlaces = places.filter((place) => {
@@ -640,17 +1209,17 @@ export function PlacesPage() {
     ).includes(query);
   });
 
-  const selectedPlace = places.find((place) => place.id === selectedId) ?? places[0] ?? null;
+  const selectedPlace = pinnedPlaces.find((item) => item.place.id === selectedId)?.place ?? null;
+  const selectedLinks = selectedPlace
+    ? placeLinks.filter((link) => link.fromId === selectedPlace.id || link.toId === selectedPlace.id)
+    : [];
   const linkedChapters = selectedPlace
     ? sortedChapters(chapters.filter((chapter) => chapter.placeId === selectedPlace.id))
     : [];
   const linkedEvents = selectedPlace
     ? events
         .filter((event) => event.placeId === selectedPlace.id)
-        .sort(
-          (a, b) =>
-            a.date.localeCompare(b.date) || a.narrativePosition - b.narrativePosition,
-        )
+        .sort((a, b) => a.date.localeCompare(b.date) || a.narrativePosition - b.narrativePosition)
     : [];
   const linkedCharacters = selectedPlace
     ? selectedPlace.characterIds
@@ -658,16 +1227,186 @@ export function PlacesPage() {
         .filter((character): character is Character => Boolean(character))
     : [];
 
+  const linkSourcePlace = linkSourceId
+    ? pinnedPlaces.find((item) => item.place.id === linkSourceId)?.place ?? null
+    : null;
+  const mapCaption = linkMode
+    ? linkSourcePlace
+      ? `Choisissez un second lieu pour relier « ${linkSourcePlace.name} »`
+      : 'Cliquez sur un premier lieu, puis sur un second pour les relier'
+    : draggingId
+      ? 'Relâchez pour poser le lieu à cet endroit'
+      : 'Faites glisser les lieux pour composer votre carte';
+
   function countType(type: PlaceType): number {
     return places.filter((place) => place.type === type).length;
   }
 
+  /* ----- Cartes ----- */
+
+  function handleMapSaved(id: string) {
+    setActiveMapId(id);
+  }
+
+  function handleMapDeleted() {
+    setActiveMapId(null);
+    setLinkMode(false);
+    setLinkSourceId(null);
+  }
+
+  function handleDeleteMap() {
+    if (!deleteMapTarget) return;
+    const target = deleteMapTarget;
+    updateProject((project) => ({ ...project, maps: project.maps.filter((map) => map.id !== target.id) }));
+    notify('Carte supprimée.');
+    setDeleteMapTarget(null);
+    if (activeMapId === target.id) setActiveMapId(null);
+  }
+
+  function handleAddPlaces(ids: string[]) {
+    if (ids.length === 0) return;
+    const mapId = activeMap.id;
+    const now = Date.now();
+    updateProject((project) => ({
+      ...project,
+      maps: project.maps.map((map) => {
+        if (map.id !== mapId) return map;
+        const pins = [...map.pins];
+        ids.forEach((id) => {
+          if (pins.some((pin) => pin.placeId === id)) return;
+          if (!project.places.some((place) => place.id === id)) return;
+          pins.push({ placeId: id, ...suggestMapPinPosition(pins) });
+        });
+        return { ...map, pins, updatedAt: now };
+      }),
+    }));
+    notify(
+      ids.length > 1
+        ? `${ids.length} lieux ajoutés à « ${activeMap.name} ».`
+        : `Lieu ajouté à « ${activeMap.name} ».`,
+    );
+    setAddPlacesOpen(false);
+    setSelectedId(ids[0]);
+  }
+
+  function handleRemoveFromMap(placeId: string) {
+    const place = places.find((item) => item.id === placeId);
+    const mapId = activeMap.id;
+    updateProject((project) => ({
+      ...project,
+      maps: project.maps.map((map) =>
+        map.id === mapId
+          ? { ...map, pins: map.pins.filter((pin) => pin.placeId !== placeId), updatedAt: Date.now() }
+          : map,
+      ),
+    }));
+    notify(`« ${place?.name ?? 'Lieu'} » retiré de « ${activeMap.name} ».`);
+  }
+
+  /* ----- Lieux ----- */
+
+  function handlePlaceSaved(id: string, created: boolean) {
+    if (created) {
+      const mapId = activeMap.id;
+      updateProject((project) => ({
+        ...project,
+        maps: project.maps.map((map) => {
+          if (map.id !== mapId || map.pins.some((pin) => pin.placeId === id)) return map;
+          return {
+            ...map,
+            pins: [...map.pins, { placeId: id, ...suggestMapPinPosition(map.pins) }],
+            updatedAt: Date.now(),
+          };
+        }),
+      }));
+      setSelectedId(id);
+      return;
+    }
+    if (activePins.some((pin) => pin.placeId === id)) setSelectedId(id);
+  }
+
+  function handleDeleteFromInspector() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    updateProject((project) => removePlaceFromProject(project, target.id));
+    notify('Lieu supprimé.');
+    setDeleteTarget(null);
+    if (selectedId === target.id) setSelectedId(null);
+  }
+
+  /* ----- Liens entre lieux ----- */
+
+  function toggleLinkMode() {
+    if (linkMode) {
+      setLinkMode(false);
+      setLinkSourceId(null);
+      return;
+    }
+    if (pinnedPlaces.length < 2) {
+      notify('Placez au moins deux lieux sur cette carte pour les relier.', 'info');
+      return;
+    }
+    setLinkMode(true);
+    setLinkSourceId(null);
+  }
+
+  function openLinkEditor(link: PlaceLink) {
+    setLinkMode(false);
+    setLinkSourceId(null);
+    setLinkModal({ link });
+  }
+
+  function openNewLinkFromInspector(placeId: string) {
+    if (places.length < 2) {
+      notify('Créez au moins deux lieux pour les relier.', 'info');
+      return;
+    }
+    const other =
+      pinnedPlaces.find((item) => item.place.id !== placeId)?.place ??
+      places.find((place) => place.id !== placeId);
+    if (!other) return;
+    setLinkMode(false);
+    setLinkSourceId(null);
+    setLinkModal({ link: null, preset: { fromId: placeId, toId: other.id } });
+  }
+
+  function handleDeleteLink(linkId: string) {
+    updateProject((project) => ({
+      ...project,
+      placeLinks: project.placeLinks.filter((link) => link.id !== linkId),
+    }));
+    notify('Lien supprimé.');
+  }
+
+  /* ----- Épingles : sélection et glisser-déposer ----- */
+
+  function handlePinClick(place: Place) {
+    if (suppressClickRef.current) return;
+    if (linkMode) {
+      if (!linkSourceId) {
+        setLinkSourceId(place.id);
+        return;
+      }
+      if (linkSourceId === place.id) {
+        setLinkSourceId(null);
+        return;
+      }
+      const fromId = linkSourceId;
+      setLinkMode(false);
+      setLinkSourceId(null);
+      setLinkModal({ link: null, preset: { fromId, toId: place.id } });
+      return;
+    }
+    setSelectedId(place.id);
+  }
+
   function handlePinPointerDown(event: ReactPointerEvent<HTMLButtonElement>, place: Place) {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const origin = positionsRef.current[place.id] ?? { x: place.x, y: place.y };
+    const origin = positionsRef.current[place.id] ?? { x: 50, y: 50 };
     suppressClickRef.current = false;
     dragRef.current = {
       id: place.id,
+      mapId: activeMap.id,
       startX: event.clientX,
       startY: event.clientY,
       originX: origin.x,
@@ -676,7 +1415,6 @@ export function PlacesPage() {
       pointerId: event.pointerId,
       latest: origin,
     };
-    setSelectedId(place.id);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -717,26 +1455,24 @@ export function PlacesPage() {
     }
     if (!drag.moved) return;
     const finalPosition = drag.latest;
+    const now = Date.now();
     updateProject((project) => ({
       ...project,
-      places: project.places.map((item) =>
-        item.id === drag.id
-          ? { ...item, x: finalPosition.x, y: finalPosition.y, updatedAt: Date.now() }
-          : item,
+      maps: project.maps.map((map) =>
+        map.id === drag.mapId
+          ? {
+              ...map,
+              pins: map.pins.map((pin) =>
+                pin.placeId === drag.id ? { ...pin, x: finalPosition.x, y: finalPosition.y } : pin,
+              ),
+              updatedAt: now,
+            }
+          : map,
       ),
     }));
     window.setTimeout(() => {
       suppressClickRef.current = false;
     }, 80);
-  }
-
-  function handleDeleteFromInspector() {
-    if (!deleteTarget) return;
-    const target = deleteTarget;
-    updateProject((project) => removePlaceFromProject(project, target.id));
-    notify('Lieu supprimé.');
-    setDeleteTarget(null);
-    if (selectedId === target.id) setSelectedId(null);
   }
 
   return (
@@ -746,8 +1482,8 @@ export function PlacesPage() {
           <span className="eyebrow">Lieux</span>
           <h1>Les lieux de votre histoire</h1>
           <p>
-            Rassemblez les décors de votre roman sur une carte vivante, puis reliez chaque lieu aux scènes, aux
-            événements et aux personnages qui l’habitent.
+            Rassemblez les décors de votre roman sur une ou plusieurs cartes, reliez les lieux entre eux, puis rattachez
+            chaque lieu aux scènes, aux événements et aux personnages qui l’habitent.
           </p>
         </div>
         <div className="page-actions">
@@ -757,7 +1493,7 @@ export function PlacesPage() {
               value={view}
               onChange={setView}
               options={[
-                { value: 'map', label: 'Carte', icon: MapIcon },
+                { value: 'map', label: 'Cartes', icon: MapIcon },
                 { value: 'gallery', label: 'Galerie', icon: LayoutGrid },
               ]}
             />
@@ -783,26 +1519,179 @@ export function PlacesPage() {
         </div>
       ) : view === 'map' ? (
         <div className="places-layout">
-          <section className="place-map-panel" aria-label="Carte des lieux">
-            <div className="place-map" ref={mapRef} role="group" aria-label="Carte des lieux du récit">
-              <MapBackdrop />
+          <section className="place-map-panel" aria-label="Cartes des lieux">
+            <div className="map-tabs" role="tablist" aria-label="Cartes du projet">
+              {maps.map((map) => {
+                const active = map.id === activeMap.id;
+                const count = map.pins.filter((pin) => places.some((place) => place.id === pin.placeId)).length;
+                return (
+                  <button
+                    key={map.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={cx('map-tab', active && 'active')}
+                    onClick={() => setActiveMapId(map.id)}
+                  >
+                    <MapIcon size={13} />
+                    <span className="map-tab-name">{map.name}</span>
+                    <span className="map-tab-count">{count}</span>
+                  </button>
+                );
+              })}
+              <button type="button" className="map-tab map-tab-add" onClick={() => setMapModal({ map: null })}>
+                <Plus size={14} /> Nouvelle carte
+              </button>
+            </div>
+
+            <div className="place-map-bar">
+              <div className="place-map-bar-info">
+                <span className="section-kicker">
+                  Carte {activeMapIndex + 1} sur {maps.length} · {MAP_THEMES[activeMap.theme].label}
+                </span>
+                <h2>{activeMap.name}</h2>
+                <p>
+                  {activeMap.description ||
+                    `${plural(pinnedPlaces.length, 'lieu', 'lieux')}${
+                      visibleLinks.length > 0 ? ` · ${plural(visibleLinks.length, 'lien', 'liens')}` : ''
+                    }`}
+                </p>
+              </div>
+              <div className="place-map-actions">
+                <button
+                  type="button"
+                  className={cx('btn btn-ghost btn-sm map-link-btn', linkMode && 'active')}
+                  onClick={toggleLinkMode}
+                  aria-pressed={linkMode}
+                  disabled={pinnedPlaces.length < 2}
+                  title={
+                    pinnedPlaces.length < 2
+                      ? 'Placez au moins deux lieux sur cette carte pour les relier'
+                      : 'Relier deux lieux : cliquez sur un premier lieu puis sur un second'
+                  }
+                >
+                  <Link2 size={14} /> {linkMode ? 'Annuler le lien' : 'Relier deux lieux'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setAddPlacesOpen(true)}
+                  title="Ajouter un lieu existant sur cette carte"
+                >
+                  <Plus size={14} /> Ajouter un lieu
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setMapModal({ map: activeMap })}
+                  aria-label={`Modifier la carte ${activeMap.name}`}
+                  title="Modifier la carte"
+                >
+                  <Pencil size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    if (maps.length <= 1) {
+                      notify('Gardez au moins une carte dans votre projet.', 'info');
+                      return;
+                    }
+                    setDeleteMapTarget(activeMap);
+                  }}
+                  aria-label={`Supprimer la carte ${activeMap.name}`}
+                  title={maps.length <= 1 ? 'Une carte au minimum' : 'Supprimer cette carte'}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div
+              className={cx(
+                'place-map',
+                `theme-${activeMap.theme}`,
+                linkMode && 'is-linking',
+                draggingId && 'is-dragging',
+              )}
+              ref={mapRef}
+              role="group"
+              aria-label={`Carte ${activeMap.name}`}
+              data-theme={activeMap.theme}
+            >
+              <MapBackdrop theme={activeMap.theme} />
               <MapCompass />
               <span className="place-map-count">
-                <MapPin size={12} /> {plural(places.length, 'lieu')}
+                <MapPin size={12} /> {plural(pinnedPlaces.length, 'lieu', 'lieux')}
+                {visibleLinks.length > 0 ? ` · ${plural(visibleLinks.length, 'lien', 'liens')}` : ''}
               </span>
               <span className="place-map-caption">
-                <MapPin size={12} /> Faites glisser les lieux pour composer votre carte
+                {linkMode ? <Link2 size={12} /> : <MapPin size={12} />} {mapCaption}
               </span>
 
-              {places.map((place) => {
-                const position = positions[place.id] ?? { x: place.x, y: place.y };
+              {linkPreviews.length > 0 && (
+                <svg className="place-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {linkPreviews.map(({ link, curve, meta }) => (
+                    <g key={link.id}>
+                      <path
+                        className="place-link-line"
+                        d={curve.path}
+                        fill="none"
+                        stroke={meta.color}
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeDasharray={LINK_DASH[link.type]}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                      <path
+                        className="place-link-hit"
+                        d={curve.path}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth="16"
+                        vectorEffect="non-scaling-stroke"
+                        onClick={() => openLinkEditor(link)}
+                      />
+                    </g>
+                  ))}
+                </svg>
+              )}
+
+              {linkPreviews.map(({ link, from, to, curve, meta }) => (
+                <button
+                  key={link.id}
+                  type="button"
+                  className="place-link-label"
+                  style={
+                    {
+                      left: `${curve.labelX}%`,
+                      top: `${curve.labelY}%`,
+                      '--link-color': meta.color,
+                    } as CSSProperties
+                  }
+                  onClick={() => openLinkEditor(link)}
+                  title={`${from.name} — ${to.name} · ${meta.label}`}
+                  aria-label={`Modifier le lien entre ${from.name} et ${to.name}`}
+                >
+                  <LinkSample type={link.type} />
+                  <span>{link.label || meta.label}</span>
+                </button>
+              ))}
+
+              {pinnedPlaces.map(({ place }) => {
+                const position = positions[place.id] ?? { x: 50, y: 50 };
                 const active = place.id === selectedPlace?.id;
                 const meta = PLACE_TYPES[place.type];
                 return (
                   <button
                     key={place.id}
                     type="button"
-                    className={cx('place-pin', active && 'active', draggingId === place.id && 'dragging')}
+                    className={cx(
+                      'place-pin',
+                      active && 'active',
+                      draggingId === place.id && 'dragging',
+                      linkSourceId === place.id && 'link-source',
+                    )}
                     style={
                       {
                         left: `${position.x}%`,
@@ -814,11 +1703,11 @@ export function PlacesPage() {
                     onPointerMove={handlePinPointerMove}
                     onPointerUp={finishPinDrag}
                     onPointerCancel={finishPinDrag}
-                    onClick={() => {
-                      if (!suppressClickRef.current) setSelectedId(place.id);
-                    }}
-                    aria-label={`${place.name}, ${meta.label}`}
-                    aria-pressed={active}
+                    onClick={() => handlePinClick(place)}
+                    aria-label={`${place.name}, ${meta.label}${
+                      linkMode ? (linkSourceId === place.id ? ', lieu de départ du lien' : ', choisir pour un lien') : ''
+                    }`}
+                    aria-pressed={linkMode ? linkSourceId === place.id : active}
                   >
                     <span className="place-pin-head">
                       <span className="place-pin-medallion">
@@ -830,11 +1719,44 @@ export function PlacesPage() {
                   </button>
                 );
               })}
+
+              {pinnedPlaces.length === 0 && (
+                <div className="place-map-empty">
+                  <span className="place-map-empty-icon">
+                    <MapPin size={20} />
+                  </span>
+                  <strong>Cette carte est vide</strong>
+                  <p>
+                    Ajoutez un lieu existant ou créez-en un nouveau pour commencer à composer « {activeMap.name} ».
+                  </p>
+                  <div className="place-map-empty-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setAddPlacesOpen(true)}
+                      disabled={unpinnedPlaces.length === 0}
+                    >
+                      <Plus size={14} /> Ajouter un lieu
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setPlaceModal({ place: null })}
+                    >
+                      <Plus size={14} /> Nouveau lieu
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 
-          {selectedPlace && (
-            <aside className="place-inspector panel" key={selectedPlace.id} aria-label={`Fiche du lieu ${selectedPlace.name}`}>
+          {selectedPlace ? (
+            <aside
+              className="place-inspector panel"
+              key={selectedPlace.id}
+              aria-label={`Fiche du lieu ${selectedPlace.name}`}
+            >
               <div className="place-inspector-media">
                 <PlaceArt place={selectedPlace} />
                 <span className="place-inspector-type">
@@ -842,7 +1764,7 @@ export function PlacesPage() {
                 </span>
               </div>
               <div className="place-inspector-body">
-                <span className="section-kicker">Sur la carte</span>
+                <span className="section-kicker">Sur la carte · {activeMap.name}</span>
                 <h2>{selectedPlace.name}</h2>
                 {selectedPlace.tagline && <p className="place-inspector-tagline">{selectedPlace.tagline}</p>}
 
@@ -853,6 +1775,14 @@ export function PlacesPage() {
                     onClick={() => setPlaceModal({ place: selectedPlace })}
                   >
                     <Pencil size={14} /> Modifier
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm place-unpin-btn"
+                    onClick={() => handleRemoveFromMap(selectedPlace.id)}
+                    title="Retirer ce lieu de cette carte uniquement"
+                  >
+                    <X size={14} /> Retirer
                   </button>
                   <button
                     type="button"
@@ -900,6 +1830,68 @@ export function PlacesPage() {
                 )}
 
                 <div className="place-info-block">
+                  <div className="place-info-head">
+                    <span className="block-label">
+                      <Link2 size={12} /> Liens entre lieux
+                    </span>
+                    {places.length > 1 && (
+                      <button
+                        type="button"
+                        className="text-link place-link-add"
+                        onClick={() => openNewLinkFromInspector(selectedPlace.id)}
+                      >
+                        <Plus size={12} /> Nouveau lien
+                      </button>
+                    )}
+                  </div>
+                  {selectedLinks.length > 0 ? (
+                    <ul className="place-link-list">
+                      {selectedLinks.map((link) => {
+                        const meta = PLACE_LINK_TYPES[link.type];
+                        const otherId = link.fromId === selectedPlace.id ? link.toId : link.fromId;
+                        const other = places.find((place) => place.id === otherId);
+                        if (!other) return null;
+                        const onThisMap = pinnedIds.has(other.id);
+                        return (
+                          <li key={link.id} className="place-link-row">
+                            <button
+                              type="button"
+                              className="place-link-main"
+                              onClick={() => openLinkEditor(link)}
+                              title="Modifier ce lien"
+                            >
+                              <LinkSample type={link.type} />
+                              <span className="place-link-text">
+                                <strong>
+                                  {other.name}
+                                  {!onThisMap && <em className="place-link-offmap"> · autre carte</em>}
+                                </strong>
+                                <small style={{ color: meta.color }}>{link.label || meta.label}</small>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn icon-btn-xs place-link-del"
+                              onClick={() => handleDeleteLink(link.id)}
+                              aria-label={`Supprimer le lien avec ${other.name}`}
+                              title="Supprimer ce lien"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="place-info-empty">
+                      {places.length > 1
+                        ? 'Reliez ce lieu à un autre : route, passage, proximité…'
+                        : 'Créez au moins deux lieux pour les relier.'}
+                    </p>
+                  )}
+                </div>
+
+                <div className="place-info-block">
                   <span className="block-label">
                     <Clapperboard size={12} /> Scènes sur place
                   </span>
@@ -941,6 +1933,18 @@ export function PlacesPage() {
                   )}
                 </div>
               </div>
+            </aside>
+          ) : (
+            <aside className="place-inspector panel place-inspector-idle" aria-label="Fiche du lieu">
+              <span className="place-inspector-idle-icon">
+                <MapPin size={20} />
+              </span>
+              <strong>{pinnedPlaces.length === 0 ? 'Aucun lieu sur cette carte' : 'Sélectionnez un lieu sur la carte'}</strong>
+              <p>
+                {pinnedPlaces.length === 0
+                  ? 'Ajoutez un lieu à cette carte pour afficher sa fiche et ses liens.'
+                  : 'Cliquez sur une épingle pour afficher sa fiche, ses liens et les scènes qui s’y déroulent.'}
+              </p>
             </aside>
           )}
         </div>
@@ -987,7 +1991,7 @@ export function PlacesPage() {
             </div>
             <span className="gallery-count">
               {filteredPlaces.length === places.length
-                ? `${plural(places.length, 'lieu')}`
+                ? `${plural(places.length, 'lieu', 'lieux')}`
                 : `${filteredPlaces.length} résultat${filteredPlaces.length > 1 ? 's' : ''} sur ${places.length}`}
             </span>
           </div>
@@ -999,6 +2003,7 @@ export function PlacesPage() {
                 .filter((character): character is Character => Boolean(character));
               const sceneCount = chapters.filter((chapter) => chapter.placeId === place.id).length;
               const eventCount = events.filter((event) => event.placeId === place.id).length;
+              const mapCount = maps.filter((map) => map.pins.some((pin) => pin.placeId === place.id)).length;
               return (
                 <article key={place.id} className="place-card">
                   <div className="place-card-media">
@@ -1036,6 +2041,7 @@ export function PlacesPage() {
                     <footer className="place-card-foot">
                       <span>
                         {plural(sceneCount, 'scène')} · {plural(eventCount, 'événement')}
+                        {mapCount > 0 ? ` · ${plural(mapCount, 'carte')}` : ''}
                       </span>
                       <span className="card-foot-tools">
                         <button
@@ -1095,8 +2101,34 @@ export function PlacesPage() {
         <PlaceModal
           place={placeModal.place}
           onClose={() => setPlaceModal(null)}
-          onSaved={(id) => setSelectedId(id)}
+          onSaved={handlePlaceSaved}
         />
+      )}
+
+      {mapModal && (
+        <MapModal
+          map={mapModal.map}
+          canDelete={maps.length > 1}
+          onClose={() => setMapModal(null)}
+          onSaved={handleMapSaved}
+          onDeleted={handleMapDeleted}
+        />
+      )}
+
+      {addPlacesOpen && (
+        <AddPlacesModal
+          map={activeMap}
+          onClose={() => setAddPlacesOpen(false)}
+          onAdd={handleAddPlaces}
+          onCreatePlace={() => {
+            setAddPlacesOpen(false);
+            setPlaceModal({ place: null });
+          }}
+        />
+      )}
+
+      {linkModal && (
+        <PlaceLinkModal link={linkModal.link} preset={linkModal.preset} onClose={() => setLinkModal(null)} />
       )}
 
       <ConfirmDialog
@@ -1106,11 +2138,11 @@ export function PlacesPage() {
           deleteTarget ? (
             <>
               <p>
-                <strong>« {deleteTarget.name} »</strong> sera retiré de la carte et de vos fiches.
+                <strong>« {deleteTarget.name} »</strong> sera retiré de vos cartes et de vos fiches.
               </p>
               <p className="confirm-hint">
                 Les scènes et les événements qui s’y déroulent restent intacts : ils perdent simplement leur lien avec
-                ce lieu.
+                ce lieu. Les liens entre lieux qui partent de ce lieu sont aussi retirés.
               </p>
             </>
           ) : null
@@ -1118,6 +2150,26 @@ export function PlacesPage() {
         confirmLabel="Supprimer le lieu"
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeleteFromInspector}
+      />
+
+      <ConfirmDialog
+        open={deleteMapTarget !== null}
+        title="Supprimer cette carte ?"
+        message={
+          deleteMapTarget ? (
+            <>
+              <p>
+                <strong>« {deleteMapTarget.name} »</strong> et ses épingles seront supprimés.
+              </p>
+              <p className="confirm-hint">
+                Vos fiches lieux restent dans la galerie et sur vos autres cartes. Les liens entre lieux sont conservés.
+              </p>
+            </>
+          ) : null
+        }
+        confirmLabel="Supprimer la carte"
+        onClose={() => setDeleteMapTarget(null)}
+        onConfirm={handleDeleteMap}
       />
     </div>
   );

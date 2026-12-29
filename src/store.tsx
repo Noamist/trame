@@ -20,7 +20,7 @@ import {
   restoreWorkspace,
   serializeWorkspace,
 } from './lib/migrations';
-import { downloadJson, slugify, sortedChapters, uid } from './lib/utils';
+import { createStoryMap, downloadJson, slugify, sortedChapters, uid } from './lib/utils';
 
 type SaveStatus = 'saving' | 'saved' | 'error';
 type ToastTone = 'success' | 'error' | 'info';
@@ -253,6 +253,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       chapters,
       characters: [],
       places: [],
+      maps: [createStoryMap()],
+      placeLinks: [],
       relations: [],
       events: [],
       notes: [],

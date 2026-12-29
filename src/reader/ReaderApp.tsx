@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -21,11 +21,12 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { Act, Chapter, Character, Note, Place, StoryEvent } from '../types';
+import type { Act, Chapter, Character, Note, Place, PlaceLink, PlaceLinkType, StoryEvent } from '../types';
 import {
   EVENT_TYPES,
   NOTE_CATEGORIES,
   NOTE_COLORS,
+  PLACE_LINK_TYPES,
   PLACE_TYPES,
   RELATION_TYPES,
   ROLES,
@@ -36,11 +37,13 @@ import {
   formatEventDate,
   formatShortEventDate,
   getInitials,
+  placeLinkCurve,
   plural,
   timestampToIso,
   truncate,
 } from '../lib/utils';
 import { BookCover } from '../components/BookCover';
+import { MapBackdrop } from '../components/MapBackdrop';
 import { PlaceArt } from '../components/PlaceArt';
 import { TensionChart } from '../components/TensionChart';
 import { Modal } from '../components/ui';
@@ -934,11 +937,13 @@ function PlaceCard({
   place,
   index,
   access,
+  links,
   onUnlock,
 }: {
   place: Place;
   index: ProjectIndex;
   access: ReaderAccess;
+  links: Array<{ link: PlaceLink; other: Place }>;
   onUnlock: () => void;
 }) {
   const meta = PLACE_TYPES[place.type];
@@ -967,6 +972,35 @@ function PlaceCard({
         <ReaderField label="Description" value={place.description} locked={descriptionLocked} onUnlock={onUnlock} />
         <ReaderField label="Ambiance" value={place.ambiance} locked={ambianceLocked} onUnlock={onUnlock} />
         <CharacterChips characters={characters} onUnlock={onUnlock} />
+        {links.length > 0 && (
+          <div className="reader-place-links">
+            <span className="reader-place-links-title">Liens entre lieux</span>
+            <ul>
+              {links.map(({ link, other }) => (
+                <li key={link.id}>
+                  <button
+                    type="button"
+                    className="reader-place-link"
+                    onClick={() => {
+                      document
+                        .getElementById(`reader-place-${other.id}`)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }}
+                    title={`Voir ${other.name}`}
+                  >
+                    <i
+                      className={cx('reader-link-swatch', `type-${link.type}`)}
+                      style={{ color: PLACE_LINK_TYPES[link.type].color }}
+                      aria-hidden="true"
+                    />
+                    <span>{link.label || PLACE_LINK_TYPES[link.type].label}</span>
+                    <em>{other.name}</em>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {(sceneCount > 0 || eventCount > 0) && (
           <footer className="reader-place-foot">
             {sceneCount > 0 && <span>{plural(sceneCount, 'scène liée', 'scènes liées')}</span>}
@@ -979,16 +1013,47 @@ function PlaceCard({
   );
 }
 
+const READER_LINK_DASH: Record<PlaceLinkType, string | undefined> = {
+  route: undefined,
+  proximite: '0.6 3',
+  passage: '4 3',
+  frontiere: '6 2 1.4 2',
+  autre: '1.5 2.5',
+};
+
 function PlacesSection({ payload, index, access, onUnlock }: SectionProps) {
   const counts = readerCounts(index, access);
   const categoryLocked = access.isCategoryLocked('places');
   const visiblePlaces = index.places.filter((place) => !access.isCardLocked('place', place.id));
+  const maps = payload.project.maps;
+  const [activeMapId, setActiveMapId] = useState<string | null>(maps[0]?.id ?? null);
+  const activeMap = maps.find((map) => map.id === activeMapId) ?? maps[0] ?? null;
+  const visibleIds = new Set(visiblePlaces.map((place) => place.id));
+  const placeById = new Map(index.places.map((place) => [place.id, place] as const));
+  const activeMapIndex = activeMap ? Math.max(0, maps.findIndex((map) => map.id === activeMap.id)) : 0;
+  const activePins = (activeMap?.pins ?? []).filter((pin) => visibleIds.has(pin.placeId));
+  const pinnedIds = new Set(activePins.map((pin) => pin.placeId));
+  // Seuls les liens entre deux lieux visibles sont montrés (un lieu verrouillé reste secret).
+  const visibleLinks = (payload.project.placeLinks ?? []).filter(
+    (link) => visibleIds.has(link.fromId) && visibleIds.has(link.toId),
+  );
+  const linkDraw = visibleLinks
+    .filter((link) => pinnedIds.has(link.fromId) && pinnedIds.has(link.toId))
+    .map((link) => {
+      const fromPin = activePins.find((pin) => pin.placeId === link.fromId);
+      const toPin = activePins.find((pin) => pin.placeId === link.toId);
+      const from = placeById.get(link.fromId);
+      const to = placeById.get(link.toId);
+      if (!fromPin || !toPin || !from || !to) return null;
+      return { link, from, to, curve: placeLinkCurve(fromPin, toPin), meta: PLACE_LINK_TYPES[link.type] };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
   const subtitle =
     counts.place.total === 0
       ? 'Aucun lieu pour l’instant'
       : counts.place.locked > 0
         ? `${plural(counts.place.visible, 'lieu visible', 'lieux visibles')} · ${plural(counts.place.locked, 'lieu verrouillé', 'lieux verrouillés')}`
-        : `${plural(counts.place.total, 'lieu')} · ${plural(new Set(index.places.map((place) => place.type)).size, 'type', 'types')}`;
+        : `${plural(counts.place.total, 'lieu', 'lieux')} · ${plural(new Set(index.places.map((place) => place.type)).size, 'type', 'types')}`;
 
   return (
     <div className="reader-page">
@@ -1003,39 +1068,118 @@ function PlacesSection({ payload, index, access, onUnlock }: SectionProps) {
         <ReaderEmpty icon={MapPin} text="Aucun lieu n’a encore été ajouté à ce projet." />
       ) : (
         <>
-          {visiblePlaces.length > 0 && (
+          {visiblePlaces.length > 0 && activeMap && (
             <section className="reader-panel reader-map-panel">
-              <PanelHead kicker="Carte du récit" title="Les lieux sur la carte" />
-              <div className="reader-map" role="group" aria-label="Carte des lieux">
-                <span className="reader-map-north" aria-hidden="true">
-                  N
-                </span>
-                {visiblePlaces.map((place) => {
-                  const labelSide =
-                    place.x > 70
-                      ? 'side-left'
-                      : place.x < 30
-                        ? 'side-right'
-                        : place.y > 78
-                          ? 'side-above'
-                          : 'side-below';
-                  return (
-                    <button
-                      key={place.id}
-                      type="button"
-                      className={cx('reader-pin', labelSide)}
-                      style={{ left: `${place.x}%`, top: `${place.y}%` }}
-                      onClick={() => {
-                        document.getElementById(`reader-place-${place.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }}
-                      title={`Voir ${place.name}`}
+              <PanelHead
+                kicker={maps.length > 1 ? `Carte ${activeMapIndex + 1} sur ${maps.length}` : 'Carte du récit'}
+                title={activeMap.name}
+              />
+              {maps.length > 1 && (
+                <div className="reader-map-tabs" role="tablist" aria-label="Cartes du récit">
+                  {maps.map((map) => {
+                    const count = map.pins.filter((pin) => visibleIds.has(pin.placeId)).length;
+                    const active = activeMap.id === map.id;
+                    return (
+                      <button
+                        key={map.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={cx('reader-map-tab', active && 'active')}
+                        onClick={() => setActiveMapId(map.id)}
+                      >
+                        <MapPin size={12} />
+                        <span>{map.name}</span>
+                        <em>{count}</em>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeMap.description && <p className="reader-map-desc">{activeMap.description}</p>}
+              {activePins.length > 0 ? (
+                <div
+                  className={cx('reader-map', `theme-${activeMap.theme}`)}
+                  role="group"
+                  aria-label={`Carte ${activeMap.name}`}
+                >
+                  <MapBackdrop theme={activeMap.theme} />
+                  <span className="reader-map-north" aria-hidden="true">
+                    N
+                  </span>
+                  {linkDraw.length > 0 && (
+                    <svg className="reader-links" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                      {linkDraw.map(({ link, curve, meta }) => (
+                        <path
+                          key={link.id}
+                          className="reader-link-line"
+                          d={curve.path}
+                          pathLength={100}
+                          fill="none"
+                          stroke={meta.color}
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeDasharray={READER_LINK_DASH[link.type]}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      ))}
+                    </svg>
+                  )}
+                  {linkDraw.map(({ link, from, to, curve, meta }) => (
+                    <span
+                      key={link.id}
+                      className="reader-link-label"
+                      style={{ left: `${curve.labelX}%`, top: `${curve.labelY}%` } as CSSProperties}
+                      title={`${from.name} — ${to.name} · ${meta.label}`}
                     >
-                      <span className="reader-pin-dot" style={{ background: place.color || PLACE_TYPES[place.type].color }} />
-                      <span className="reader-pin-label">{place.name}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                      <i
+                        className={cx('reader-link-swatch', `type-${link.type}`)}
+                        style={{ color: meta.color }}
+                        aria-hidden="true"
+                      />
+                      <span>{link.label || meta.label}</span>
+                    </span>
+                  ))}
+                  {activePins.map((pin) => {
+                    const place = placeById.get(pin.placeId);
+                    if (!place) return null;
+                    const labelSide =
+                      pin.x > 70
+                        ? 'side-left'
+                        : pin.x < 30
+                          ? 'side-right'
+                          : pin.y > 78
+                            ? 'side-above'
+                            : 'side-below';
+                    return (
+                      <button
+                        key={place.id}
+                        type="button"
+                        className={cx('reader-pin', labelSide)}
+                        style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                        onClick={() => {
+                          document
+                            .getElementById(`reader-place-${place.id}`)
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        title={`Voir ${place.name}`}
+                      >
+                        <span
+                          className="reader-pin-dot"
+                          style={{ background: place.color || PLACE_TYPES[place.type].color }}
+                        />
+                        <span className="reader-pin-label">{place.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="reader-panel-note reader-map-empty-note">
+                  {counts.place.locked > 0
+                    ? 'Aucun lieu visible sur cette carte pour l’instant : certains lieux sont encore verrouillés.'
+                    : 'Aucun lieu n’est placé sur cette carte.'}
+                </p>
+              )}
               {counts.place.locked > 0 && (
                 <p className="reader-panel-note">
                   {plural(counts.place.locked, 'lieu encore verrouillé', 'lieux encore verrouillés')} ·{' '}
@@ -1057,7 +1201,18 @@ function PlacesSection({ payload, index, access, onUnlock }: SectionProps) {
                   tall
                 />
               ) : (
-                <PlaceCard key={place.id} place={place} index={index} access={access} onUnlock={onUnlock} />
+                <PlaceCard
+                  key={place.id}
+                  place={place}
+                  index={index}
+                  access={access}
+                  links={visibleLinks.flatMap((link) => {
+                    if (link.fromId !== place.id && link.toId !== place.id) return [];
+                    const other = placeById.get(link.fromId === place.id ? link.toId : link.fromId);
+                    return other ? [{ link, other }] : [];
+                  })}
+                  onUnlock={onUnlock}
+                />
               ),
             )}
           </div>

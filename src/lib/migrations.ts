@@ -2,44 +2,59 @@ import type {
   Act,
   Chapter,
   Character,
+  MapTheme,
   Note,
   Place,
+  PlaceLink,
+  PlaceLinkType,
+  PlacePin,
   Project,
   Relation,
   StoryEvent,
+  StoryMap,
 } from '../types';
 import {
   ACT_COLORS,
   COVER_THEMES,
   EVENT_TYPES,
   GENRES,
+  MAP_THEMES,
   NOTE_CATEGORIES,
   NOTE_COLORS,
   PLACE_COLORS,
+  PLACE_LINK_TYPES,
   PLACE_TYPES,
   RELATION_TYPES,
   ROLES,
   STATUSES,
 } from './constants.ts';
-import { PLACE_POSITION_SLOTS, autoLayoutPositions, normalizePlaceName, slugify, uid } from './utils.ts';
+import {
+  PLACE_POSITION_SLOTS,
+  autoLayoutPositions,
+  createStoryMap,
+  normalizePlaceName,
+  slugify,
+  uid,
+} from './utils.ts';
 
 /* -------------------------------------------------------------------------- */
 /* Versions et formats                                                        */
 /* -------------------------------------------------------------------------- */
 
 /** Version du logiciel, inscrite dans chaque export. */
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 
 /**
  * Version du format de données.
  * 1 — version initiale (actes, scènes, personnages, liens, événements, notes).
  * 2 — ajout des lieux (fiches + liens vers les scènes et les événements).
+ * 3 — cartes multiples (épingles des lieux par carte) et liens entre lieux.
  *
  * Pour faire évoluer le format : incrémenter SCHEMA_VERSION, ajouter une étape
  * dans MIGRATIONS (version N → N+1) et compléter sanitizeProject. Ne jamais
  * modifier une étape déjà publiée : les anciens exports doivent rester lisibles.
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Clé de stockage local. Le nom reste « v1 » pour retrouver les sauvegardes existantes. */
 export const STORAGE_KEY = 'trame.workspace.v1';
@@ -83,6 +98,20 @@ function asString(value: unknown): string {
 
 function asTimestamp(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Borne une abscisse d'épingle (en pourcentage) entre 4 et 96. */
+function toPinX(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(96, Math.max(4, value)) * 100) / 100
+    : fallback;
+}
+
+/** Borne une ordonnée d'épingle (en pourcentage) entre 6 et 94. */
+function toPinY(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(94, Math.max(6, value)) * 100) / 100
+    : fallback;
 }
 
 function readVersion(value: unknown): number | null {
@@ -183,9 +212,35 @@ function migrateV1ToV2(raw: RawRecord): RawRecord {
   return { ...raw, places, chapters, events };
 }
 
+/**
+ * v2 → v3 : les positions x/y de chaque lieu deviennent les épingles d'une
+ * carte par défaut « Carte du récit », et les liens entre lieux sont créés vides.
+ */
+function migrateV2ToV3(raw: RawRecord): RawRecord {
+  const placesRaw = Array.isArray(raw.places) ? raw.places.filter(isRecord) : [];
+  const pins: PlacePin[] = [];
+  placesRaw.forEach((place, index) => {
+    const placeId = asString(place.id);
+    if (!placeId || pins.some((pin) => pin.placeId === placeId)) return;
+    const slot = PLACE_POSITION_SLOTS[index % PLACE_POSITION_SLOTS.length];
+    pins.push({
+      placeId,
+      x: toPinX(place.x, slot.x),
+      y: toPinY(place.y, slot.y),
+    });
+  });
+  const existingMaps = Array.isArray(raw.maps) ? raw.maps.filter(isRecord) : [];
+  const maps = existingMaps.length > 0
+    ? existingMaps
+    : [{ ...createStoryMap({ name: 'Carte du récit', description: '', theme: 'cote', pins }) }];
+  const placeLinks = Array.isArray(raw.placeLinks) ? raw.placeLinks : [];
+  return { ...raw, maps, placeLinks };
+}
+
 /** Migrations indexées par version de départ : MIGRATIONS[1] transforme la v1 en v2. */
 const MIGRATIONS: Record<number, Migration> = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 };
 
 /** Applique les étapes manquantes jusqu'à la version courante. */
@@ -254,31 +309,106 @@ export function sanitizeProject(rawInput: unknown, sourceVersion = SCHEMA_VERSIO
     }));
   const charIds = new Set(characters.map((c) => c.id));
 
-  const places: Place[] = (Array.isArray(raw.places) ? raw.places : [])
+  const rawPlaces = (Array.isArray(raw.places) ? raw.places : []).filter(isRecord);
+  // Positions héritées des sauvegardes v2 (x/y sur chaque lieu), utilisées
+  // seulement si une carte ou une épingle arrive sans coordonnées valides.
+  const legacyPositions = new Map<string, { x: number; y: number }>();
+  rawPlaces.forEach((p, i) => {
+    const id = asString(p.id);
+    if (!id || legacyPositions.has(id)) return;
+    const slot = PLACE_POSITION_SLOTS[i % PLACE_POSITION_SLOTS.length];
+    legacyPositions.set(id, { x: toPinX(p.x, slot.x), y: toPinY(p.y, slot.y) });
+  });
+
+  const places: Place[] = rawPlaces.map((p, i) => ({
+    id: asString(p.id) || uid('lieu'),
+    name: asString(p.name).trim() || 'Lieu sans nom',
+    type: typeof p.type === 'string' && p.type in PLACE_TYPES ? (p.type as Place['type']) : 'autre',
+    tagline: asString(p.tagline),
+    description: asString(p.description),
+    ambiance: asString(p.ambiance),
+    image: asString(p.image),
+    color: asString(p.color) || PLACE_COLORS[i % PLACE_COLORS.length],
+    characterIds: Array.isArray(p.characterIds)
+      ? p.characterIds.filter((id): id is string => typeof id === 'string' && charIds.has(id))
+      : [],
+    createdAt: asTimestamp(p.createdAt, now),
+    updatedAt: asTimestamp(p.updatedAt, now),
+  }));
+  const placeIds = new Set(places.map((p) => p.id));
+
+  // Cartes du récit : au moins une, avec des épingles propres (lieu existant,
+  // une seule épingle par lieu, coordonnées bornées).
+  const cleanPins = (pinsInput: unknown): PlacePin[] => {
+    const seen = new Set<string>();
+    const result: PlacePin[] = [];
+    (Array.isArray(pinsInput) ? pinsInput : []).filter(isRecord).forEach((pin) => {
+      const placeId = asString(pin.placeId);
+      if (!placeId || !placeIds.has(placeId) || seen.has(placeId)) return;
+      seen.add(placeId);
+      const slot = PLACE_POSITION_SLOTS[result.length % PLACE_POSITION_SLOTS.length];
+      const legacy = legacyPositions.get(placeId);
+      result.push({
+        placeId,
+        x: toPinX(pin.x, legacy?.x ?? slot.x),
+        y: toPinY(pin.y, legacy?.y ?? slot.y),
+      });
+    });
+    return result;
+  };
+  const mapIds = new Set<string>();
+  const maps: StoryMap[] = (Array.isArray(raw.maps) ? raw.maps : [])
     .filter(isRecord)
-    .map((p, i) => {
-      const slot = PLACE_POSITION_SLOTS[i % PLACE_POSITION_SLOTS.length];
-      const x = typeof p.x === 'number' && Number.isFinite(p.x) ? Math.min(96, Math.max(4, p.x)) : slot.x;
-      const y = typeof p.y === 'number' && Number.isFinite(p.y) ? Math.min(94, Math.max(6, p.y)) : slot.y;
+    .map((m) => {
+      let mapId = asString(m.id) || uid('carte');
+      if (mapIds.has(mapId)) mapId = uid('carte');
+      mapIds.add(mapId);
       return {
-        id: asString(p.id) || uid('lieu'),
-        name: asString(p.name).trim() || 'Lieu sans nom',
-        type: typeof p.type === 'string' && p.type in PLACE_TYPES ? (p.type as Place['type']) : 'autre',
-        tagline: asString(p.tagline),
-        description: asString(p.description),
-        ambiance: asString(p.ambiance),
-        image: asString(p.image),
-        color: asString(p.color) || PLACE_COLORS[i % PLACE_COLORS.length],
-        x: Math.round(x * 100) / 100,
-        y: Math.round(y * 100) / 100,
-        characterIds: Array.isArray(p.characterIds)
-          ? p.characterIds.filter((id): id is string => typeof id === 'string' && charIds.has(id))
-          : [],
-        createdAt: asTimestamp(p.createdAt, now),
-        updatedAt: asTimestamp(p.updatedAt, now),
+        id: mapId,
+        name: asString(m.name).trim() || 'Carte sans nom',
+        description: asString(m.description),
+        theme: typeof m.theme === 'string' && m.theme in MAP_THEMES ? (m.theme as MapTheme) : 'cote',
+        pins: cleanPins(m.pins),
+        createdAt: asTimestamp(m.createdAt, now),
+        updatedAt: asTimestamp(m.updatedAt, now),
       };
     });
-  const placeIds = new Set(places.map((p) => p.id));
+  if (maps.length === 0) {
+    // Sauvegarde sans carte exploitable : on reconstitue la carte par défaut
+    // avec tous les lieux (positions héritées si elles existent, sinon en grille).
+    const pins: PlacePin[] = [];
+    places.forEach((place) => {
+      const legacy = legacyPositions.get(place.id);
+      const slot = PLACE_POSITION_SLOTS[pins.length % PLACE_POSITION_SLOTS.length];
+      pins.push({ placeId: place.id, x: legacy?.x ?? slot.x, y: legacy?.y ?? slot.y });
+    });
+    const base = createStoryMap();
+    maps.push({ ...base, name: 'Carte du récit', theme: 'cote', pins });
+  }
+
+  // Liens entre lieux : lieux existants et différents, une seule paire par lieux.
+  const placeLinks: PlaceLink[] = [];
+  const seenPairs = new Set<string>();
+  const seenLinkIds = new Set<string>();
+  (Array.isArray(raw.placeLinks) ? raw.placeLinks : []).filter(isRecord).forEach((l, i) => {
+    const fromId = asString(l.fromId);
+    const toId = asString(l.toId);
+    if (!fromId || !toId || fromId === toId || !placeIds.has(fromId) || !placeIds.has(toId)) return;
+    const pair = fromId < toId ? `${fromId}|${toId}` : `${toId}|${fromId}`;
+    if (seenPairs.has(pair)) return;
+    seenPairs.add(pair);
+    let id = asString(l.id) || uid('liend');
+    if (seenLinkIds.has(id)) id = uid('liend');
+    seenLinkIds.add(id);
+    placeLinks.push({
+      id,
+      fromId,
+      toId,
+      type: typeof l.type === 'string' && l.type in PLACE_LINK_TYPES ? (l.type as PlaceLinkType) : 'autre',
+      label: asString(l.label).trim(),
+      createdAt: asTimestamp(l.createdAt, now - i),
+    });
+  });
 
   const chapters: Chapter[] = (Array.isArray(raw.chapters) ? raw.chapters : [])
     .filter(isRecord)
@@ -403,6 +533,8 @@ export function sanitizeProject(rawInput: unknown, sourceVersion = SCHEMA_VERSIO
     chapters,
     characters,
     places,
+    maps,
+    placeLinks,
     relations,
     events,
     notes,

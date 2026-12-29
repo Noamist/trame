@@ -1,4 +1,4 @@
-import type { Chapter, ChapterStatus, Place, StoryEvent } from '../types';
+import type { Chapter, ChapterStatus, PlacePin, StoryEvent, StoryMap } from '../types';
 
 export function uid(prefix = 'id'): string {
   const raw =
@@ -267,12 +267,13 @@ export const PLACE_POSITION_SLOTS: Point[] = [
   { x: 64, y: 62 },
 ];
 
-export function suggestPlacePosition(places: Array<Pick<Place, 'x' | 'y'>>): Point {
+/** Propose un emplacement libre sur une carte à partir des épingles déjà posées. */
+export function suggestMapPinPosition(points: Array<Pick<PlacePin, 'x' | 'y'>>): Point {
   let best = PLACE_POSITION_SLOTS[0];
   let bestDistance = -1;
   for (const candidate of PLACE_POSITION_SLOTS) {
-    const minDistance = places.length
-      ? Math.min(...places.map((place) => Math.hypot(place.x - candidate.x, (place.y - candidate.y) * 1.3)))
+    const minDistance = points.length
+      ? Math.min(...points.map((point) => Math.hypot(point.x - candidate.x, (point.y - candidate.y) * 1.3)))
       : 1000;
     if (minDistance > bestDistance) {
       bestDistance = minDistance;
@@ -281,6 +282,48 @@ export function suggestPlacePosition(places: Array<Pick<Place, 'x' | 'y'>>): Poi
     if (minDistance > 30) break;
   }
   return { ...best };
+}
+
+/** Crée une carte vide avec des valeurs par défaut. */
+export function createStoryMap(patch: Partial<StoryMap> = {}): StoryMap {
+  const now = Date.now();
+  return {
+    id: uid('carte'),
+    name: 'Carte du récit',
+    description: '',
+    theme: 'cote',
+    pins: [],
+    createdAt: now,
+    updatedAt: now,
+    ...patch,
+  };
+}
+
+export interface PlaceLinkCurve {
+  /** Chemin SVG (coordonnées en pourcentage de 0 à 100). */
+  path: string;
+  labelX: number;
+  labelY: number;
+}
+
+/** Courbe douce entre deux épingles, avec la position de son étiquette. */
+export function placeLinkCurve(from: Point, to: Point): PlaceLinkCurve {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const bend = Math.min(6.5, len * 0.14);
+  const cx = (from.x + to.x) / 2 + nx * bend;
+  const cy = (from.y + to.y) / 2 + ny * bend;
+  const labelX = 0.25 * from.x + 0.5 * cx + 0.25 * to.x;
+  const labelY = 0.25 * from.y + 0.5 * cy + 0.25 * to.y;
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return {
+    path: `M ${round(from.x)} ${round(from.y)} Q ${round(cx)} ${round(cy)} ${round(to.x)} ${round(to.y)}`,
+    labelX: round(labelX),
+    labelY: round(labelY),
+  };
 }
 
 export function autoLayoutPositions(count: number): Array<Point> {

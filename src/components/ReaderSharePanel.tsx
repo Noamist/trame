@@ -158,7 +158,9 @@ function buildLockGroups(project: Project, index: ProjectIndex): LockGroup[] {
         }));
         break;
       case 'places':
-        base.meta = plural(index.places.length, 'lieu');
+        base.meta = `${plural(index.places.length, 'lieu', 'lieux')}${
+          project.maps.length > 1 ? ` · ${plural(project.maps.length, 'carte', 'cartes')}` : ''
+        }`;
         base.cards = index.places.map((place) => ({
           key: targetKey({ type: 'card', kind: 'place', id: place.id }),
           target: { type: 'card', kind: 'place', id: place.id },

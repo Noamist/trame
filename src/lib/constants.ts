@@ -2,8 +2,10 @@ import type {
   ChapterStatus,
   CoverTheme,
   EventType,
+  MapTheme,
   NoteCategory,
   NoteColor,
+  PlaceLinkType,
   PlaceType,
   RelationType,
   Role,
@@ -167,6 +169,71 @@ export const PLACE_TYPES: Record<PlaceType, Meta> = {
 export const PLACE_TYPE_ORDER: PlaceType[] = ['ville', 'batiment', 'nature', 'interieur', 'autre'];
 
 export const PLACE_COLORS = ['#3B6488', '#B0562F', '#2E6B5C', '#7B4B7E', '#96671D', '#A34E6B'];
+
+export const PLACE_LINK_TYPES: Record<PlaceLinkType, Meta> = {
+  route: {
+    label: 'Route',
+    color: '#B0742F',
+    bg: '#F7EBD8',
+    description: 'Un chemin, une route ou une traversée qui relie les deux lieux.',
+  },
+  proximite: {
+    label: 'À proximité',
+    color: '#2E7D64',
+    bg: '#E3F2EB',
+    description: 'Les deux lieux sont proches, voisins ou se font face.',
+  },
+  passage: {
+    label: 'Passage',
+    color: '#7D4C8C',
+    bg: '#EFE5F3',
+    description: 'Un passage discret, un raccourci ou un souterrain.',
+  },
+  frontiere: {
+    label: 'Séparation',
+    color: '#C24C32',
+    bg: '#FAE5DE',
+    description: 'Une frontière, un obstacle ou une limite entre les deux lieux.',
+  },
+  autre: {
+    label: 'Autre lien',
+    color: '#6E685D',
+    bg: '#EFEBE3',
+    description: 'Un lien qui sort du cadre.',
+  },
+};
+
+export const PLACE_LINK_TYPE_ORDER: PlaceLinkType[] = ['route', 'proximite', 'passage', 'frontiere', 'autre'];
+
+export const MAP_THEMES: Record<MapTheme, { label: string; description: string; accent: string }> = {
+  cote: {
+    label: 'Côte et mer',
+    description: 'Falaises, port, jetées et horizon marin.',
+    accent: '#3B6488',
+  },
+  campagne: {
+    label: 'Campagne',
+    description: 'Champs, forêts, rivière et petits chemins.',
+    accent: '#2E6B5C',
+  },
+  ville: {
+    label: 'Ville',
+    description: 'Rues, quartiers, places et bâtiments.',
+    accent: '#B0562F',
+  },
+  interieur: {
+    label: 'Intérieur',
+    description: 'Plan d’un bâtiment : pièces, couloirs et portes.',
+    accent: '#7B4B7E',
+  },
+  parchemin: {
+    label: 'Parchemin',
+    description: 'Fond neutre et quadrillé, à composer librement.',
+    accent: '#96671D',
+  },
+};
+
+export const MAP_THEME_ORDER: MapTheme[] = ['cote', 'campagne', 'ville', 'interieur', 'parchemin'];
 
 export const COVER_THEMES: Record<
   CoverTheme,

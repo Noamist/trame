@@ -23,6 +23,10 @@ export type CoverTheme = 'nuit' | 'aube' | 'automne' | 'emeraude' | 'prune';
 
 export type PlaceType = 'ville' | 'batiment' | 'nature' | 'interieur' | 'autre';
 
+export type MapTheme = 'cote' | 'campagne' | 'ville' | 'interieur' | 'parchemin';
+
+export type PlaceLinkType = 'route' | 'proximite' | 'passage' | 'frontiere' | 'autre';
+
 export interface Act {
   id: string;
   title: string;
@@ -83,12 +87,37 @@ export interface Place {
   ambiance: string;
   image: string;
   color: string;
-  /** Position sur la carte, en pourcentage (0 à 100). */
-  x: number;
-  y: number;
   characterIds: string[];
   createdAt: number;
   updatedAt: number;
+}
+
+/** Emplacement d'un lieu sur une carte, en pourcentage (0 à 100). */
+export interface PlacePin {
+  placeId: string;
+  x: number;
+  y: number;
+}
+
+/** Une carte du récit : un fond, un nom et les lieux qui y sont placés. */
+export interface StoryMap {
+  id: string;
+  name: string;
+  description: string;
+  theme: MapTheme;
+  pins: PlacePin[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Lien entre deux lieux (route, passage, proximité…). */
+export interface PlaceLink {
+  id: string;
+  fromId: string;
+  toId: string;
+  type: PlaceLinkType;
+  label: string;
+  createdAt: number;
 }
 
 export interface StoryEvent {
@@ -143,6 +172,10 @@ export interface Project {
   chapters: Chapter[];
   characters: Character[];
   places: Place[];
+  /** Cartes du récit (au moins une), avec les épingles des lieux. */
+  maps: StoryMap[];
+  /** Liens entre les lieux, affichés sur les cartes où les deux lieux sont placés. */
+  placeLinks: PlaceLink[];
   relations: Relation[];
   events: StoryEvent[];
   notes: Note[];
