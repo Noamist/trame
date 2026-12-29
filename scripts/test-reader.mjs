@@ -8,6 +8,8 @@ import test from 'node:test';
 import { SCHEMA_VERSION, sanitizeProject } from '../src/lib/migrations.ts';
 import {
   READER_FORMAT,
+  READER_LINK_TARGET_LENGTH,
+  READER_LINK_WARN_LENGTH,
   buildReaderUrl,
   createReaderAccess,
   createReaderPayload,
@@ -27,6 +29,14 @@ import {
   stripEmbeddedImages,
   targetKey,
 } from '../src/lib/reader.ts';
+import {
+  READER_IMAGE_MIN_QUALITY,
+  READER_IMAGE_PROFILES,
+  READER_IMAGE_QUALITY,
+  isRasterDataImage,
+  mapProjectImages,
+  optimizeReaderProject,
+} from '../src/lib/readerImages.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -453,6 +463,52 @@ test('les images importées sont incluses dans le lien de lecture par défaut', 
   // Les images distantes restent aussi incluses et les verrous restent valides.
   assert.equal(decoded.project.chapters[1].image, 'https://example.com/lanterne.jpg');
   assert.equal(decoded.locks.length, 5);
+});
+
+test('les images du lien sont allégées selon leur usage (profils et transformation)', async () => {
+  assert.equal(isRasterDataImage('data:image/jpeg;base64,AAAA'), true);
+  assert.equal(isRasterDataImage('data:image/png;base64,AAAA'), true);
+  assert.equal(isRasterDataImage('data:image/webp;base64,AAAA'), true);
+  assert.equal(isRasterDataImage('data:image/avif;base64,AAAA'), true);
+  assert.equal(isRasterDataImage('data:image/svg+xml;base64,AAAA'), false);
+  assert.equal(isRasterDataImage('data:image/gif;base64,AAAA'), false);
+  assert.equal(isRasterDataImage('https://example.com/a.jpg'), false);
+  assert.equal(isRasterDataImage(''), false);
+
+  // Avatars plus petits que les fiches ; aucune dimension minimale au-dessus de la maximale.
+  assert.ok(READER_IMAGE_PROFILES.character.max <= 256);
+  for (const profile of Object.values(READER_IMAGE_PROFILES)) {
+    assert.ok(profile.min > 0 && profile.min <= profile.max);
+  }
+  assert.ok(READER_IMAGE_QUALITY > READER_IMAGE_MIN_QUALITY);
+  assert.ok(READER_LINK_TARGET_LENGTH <= READER_LINK_WARN_LENGTH);
+  assert.ok(READER_LINK_WARN_LENGTH <= 65_536, 'la cible tient sous la limite d’une messagerie courante');
+
+  const project = makeProject();
+  project.events[0].image = 'data:image/jpeg;base64,EEEE';
+  const seen = [];
+  const mapped = mapProjectImages(project, (role, value) => {
+    if (value) seen.push(role);
+    return value ? `${value}!${role}` : value;
+  });
+  assert.equal(mapped.coverImage, `${project.coverImage}!cover`);
+  assert.equal(mapped.chapters[0].image, `${project.chapters[0].image}!chapter`);
+  assert.equal(mapped.chapters[1].image, 'https://example.com/lanterne.jpg!chapter');
+  assert.equal(mapped.characters[0].image, `${project.characters[0].image}!character`);
+  assert.equal(mapped.places[1].image, `${project.places[1].image}!place`);
+  assert.equal(mapped.events[0].image, 'data:image/jpeg;base64,EEEE!event');
+  assert.deepEqual(seen, ['cover', 'chapter', 'chapter', 'character', 'place', 'event']);
+  // Le reste du projet n'est pas modifié.
+  assert.equal(mapped.title, project.title);
+  assert.deepEqual(mapped.maps, project.maps);
+  assert.deepEqual(mapped.placeLinks, project.placeLinks);
+
+  // Sans navigateur (test Node), l'optimisation renvoie le projet tel quel.
+  const result = await optimizeReaderProject(project, { budget: 10 });
+  assert.equal(result.project, project);
+  assert.equal(result.optimized, false);
+  assert.equal(result.count, 5);
+  assert.equal(result.originalSize, result.sharedSize);
 });
 
 test('un ancien lien de lecture (projet v2, lieux en x/y) s’ouvre avec la carte par défaut', () => {

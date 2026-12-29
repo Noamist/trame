@@ -32,6 +32,8 @@ import {
   READER_CATEGORIES,
   READER_FIELDS,
   READER_LINK_MAX_LENGTH,
+  READER_LINK_TARGET_LENGTH,
+  READER_LINK_TARGET_MARGIN,
   READER_LINK_WARN_LENGTH,
   buildReaderUrl,
   createReaderPayload,
@@ -53,6 +55,11 @@ import {
   type ReaderShareConfig,
   type ReaderTarget,
 } from '../lib/reader';
+import {
+  READER_IMAGE_MIN_BUDGET,
+  optimizeReaderProject,
+  type ReaderImageOptimization,
+} from '../lib/readerImages';
 
 const CATEGORY_ICONS: Record<ReaderCategory, LucideIcon> = {
   overview: BookOpen,
@@ -249,6 +256,14 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
     error: '',
   });
   const [copied, setCopied] = useState(false);
+  const [sharedImages, setSharedImages] = useState<{
+    count: number;
+    originalSize: number;
+    sharedSize: number;
+    optimized: boolean;
+  } | null>(null);
+  // Dernière optimisation d'images : réutilisée tant que le projet et le budget ne changent pas.
+  const imageCacheRef = useRef<{ key: string; result: ReaderImageOptimization } | null>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
 
   const index = useMemo(() => indexProject(project), [project]);
@@ -306,11 +321,40 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
-          const source = includeImages ? project : stripEmbeddedImages(project);
-          const payload = createReaderPayload(source, { codes, locks });
-          const token = await encodeReaderPayload(payload);
-          const url = buildReaderUrl(token, window.location.href);
-          if (!cancelled) setLink({ url, loading: false, error: '' });
+          const buildUrl = async (source: Project) => {
+            const payload = createReaderPayload(source, { codes, locks });
+            const token = await encodeReaderPayload(payload);
+            return buildReaderUrl(token, window.location.href);
+          };
+          let source: Project = project;
+          let images: { count: number; originalSize: number; sharedSize: number; optimized: boolean } | null = null;
+          if (!includeImages) {
+            source = stripEmbeddedImages(project);
+          } else if (embeddedSize > 0) {
+            // Longueur du lien sans les images importées : c'est la place laissée aux images.
+            const baseLength = (await buildUrl(stripEmbeddedImages(project))).length;
+            const rawBudget = READER_LINK_TARGET_LENGTH - baseLength - READER_LINK_TARGET_MARGIN;
+            // Budget arrondi par paliers de 2 000 caractères : stable quand seuls les codes changent.
+            const budget = Math.max(READER_IMAGE_MIN_BUDGET, Math.floor(rawBudget / 2000) * 2000);
+            const key = `${project.id}|${project.updatedAt}|${embeddedSize}|${budget}`;
+            let result = imageCacheRef.current?.key === key ? imageCacheRef.current.result : null;
+            if (!result) {
+              result = await optimizeReaderProject(project, { budget });
+              imageCacheRef.current = { key, result };
+            }
+            source = result.project;
+            images = {
+              count: result.count,
+              originalSize: result.originalSize,
+              sharedSize: result.sharedSize,
+              optimized: result.optimized,
+            };
+          }
+          const url = await buildUrl(source);
+          if (!cancelled) {
+            setSharedImages(images);
+            setLink({ url, loading: false, error: '' });
+          }
         } catch (error) {
           if (!cancelled) {
             setLink({
@@ -326,7 +370,7 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [project, codes, locks, includeImages]);
+  }, [project, codes, locks, includeImages, embeddedSize]);
 
   function makeCode(): ReaderCode {
     const labels = new Set(codes.map((code) => code.label.trim().toLowerCase()).filter(Boolean));
@@ -561,6 +605,12 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
                 personnages sans image gardent leur illustration de remplacement (dessin ou initiales).
               </p>
             )}
+            {includeImages && sharedImages?.optimized && !link.loading && (
+              <p className="rc-link-note">
+                Images allégées pour le lien : {formatNumber(sharedImages.sharedSize)} caractères au lieu de{' '}
+                {formatNumber(sharedImages.originalSize)}. Le projet d’origine n’est pas modifié.
+              </p>
+            )}
             {includeImages && embeddedSize > 0 && linkLength > READER_LINK_MAX_LENGTH && (
               <p className="rc-link-note danger" role="alert">
                 Lien trop long ({formatNumber(linkLength)} caractères) : au-delà de 2 millions de caractères, les
@@ -572,8 +622,9 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
               linkLength > READER_LINK_WARN_LENGTH &&
               linkLength <= READER_LINK_MAX_LENGTH && (
                 <p className="rc-link-note warn">
-                  Lien long ({formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le
-                  couper. Décochez les images pour un lien plus court.
+                  {sharedImages?.optimized
+                    ? `Lien long (${formatNumber(linkLength)} caractères) : malgré des images allégées, certaines messageries ou navigateurs peuvent le couper. Décochez les images pour un lien plus court.`
+                    : `Lien long (${formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le couper. Décochez les images pour un lien plus court.`}
                 </p>
               )}
             {link.error && (

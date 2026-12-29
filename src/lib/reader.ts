@@ -14,12 +14,16 @@ export const READER_UNLOCK_KEY = 'trame.reader.v1';
 
 /**
  * Les images importées (data URLs) sont incluses par défaut dans le lien de
- * lecture. Au-delà de cette longueur, on conseille de les retirer pour garder
- * un lien plus court.
+ * lecture, sous forme de copies allégées (voir lib/readerImages.ts) pour que le
+ * lien reste court. Au-delà de cette longueur, on conseille de les retirer.
  */
-export const READER_LINK_WARN_LENGTH = 50_000;
+export const READER_LINK_WARN_LENGTH = 60_000;
 /** Au-delà de cette longueur, les navigateurs ne peuvent plus ouvrir le lien. */
 export const READER_LINK_MAX_LENGTH = 2_000_000;
+/** Longueur visée pour le lien complet (images allégées comprises). */
+export const READER_LINK_TARGET_LENGTH = 60_000;
+/** Marge de sécurité (en caractères) gardée sous la longueur visée. */
+export const READER_LINK_TARGET_MARGIN = 1_200;
 
 export type ReaderCategory = 'overview' | 'story' | 'characters' | 'places' | 'timeline' | 'notes';
 export type ReaderCardKind = 'scene' | 'character' | 'place' | 'event' | 'note';
