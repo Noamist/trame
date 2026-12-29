@@ -1,46 +1,42 @@
-name: Sync Trame sources
+name: Synchroniser les sources
 
 on:
   push:
-    branches: [main]
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   sync:
-    if: ${{ !contains(github.event.head_commit.message, 'Sync Trame sources') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
         with:
-          ref: main
-      - name: Download and extract sources
+          fetch-depth: 0
+      - name: Télécharger les sources de Trame
         run: |
           set -euo pipefail
-          ok=0
-          for attempt in 1 2 3 4 5; do
-            if curl -fsSL -H "Accept: application/octet-stream" "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=20261229-1442" -o /tmp/trame-source.tar.gz && gzip -t /tmp/trame-source.tar.gz; then
-              ok=1
-              break
-            fi
-            sleep 8
-          done
-          test "$ok" = "1"
-          mkdir -p /tmp/trame-source
-          tar -xzf /tmp/trame-source.tar.gz -C /tmp/trame-source
-          tar -tzf /tmp/trame-source.tar.gz | grep -q '^src/lib/reader.ts$'
-      - name: Commit sources
-        run: |
-          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 3 -H "Accept: application/octet-stream" -o /tmp/trame-source.tar.gz "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=200"
+          tar -tzf /tmp/trame-source.tar.gz > /tmp/trame-source-list.txt
+          wc -l /tmp/trame-source-list.txt
           rm -rf docs src public scripts sites
-          cp -a /tmp/trame-source/. .
-          git add -A
+          tar -xzf /tmp/trame-source.tar.gz -C .
+          test -f docs/.nojekyll
+          test -f src/lib/reader.ts
+          test -f docs/assets/index-CKFhIApj.js
+      - name: Enregistrer le commit
+        run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
           if git diff --cached --quiet; then
-            echo "No changes to commit"
-          else
-            git commit -m "Sync Trame sources 1.3.0 (partage en lecture seule)"
-            git push origin HEAD:main
+            echo "Rien à synchroniser."
+            exit 0
           fi
+          git commit -m "Publier Trame 1.3.0 : partage en lecture seule avec codes"
+          git push origin HEAD:main
