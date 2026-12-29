@@ -19,6 +19,12 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
 - **Chronologie** : frise verticale filtrable et vue « Ordre du récit » pour comparer temps de l’histoire et temps du lecteur.
 - **Carnet de notes** : notes couleur papier, épinglage, catégories, recherche, association à un chapitre ou à un personnage.
 - **Partage en images** : génère une image PNG (1200 × 1500 px) par catégorie (projet, trame narrative, personnages, lieux, chronologie, carnet de notes) et une image par carte (chaque scène, personnage, lieu, événement, note). Sélection multiple, téléchargement d’une image ou de la sélection entière en ZIP, partage natif sur les appareils compatibles. Les catégories longues sont découpées en plusieurs pages.
+- **Partage en lecture seule avec codes** : crée un lien vers le site qui affiche le projet en lecture seule, avec tout ou partie du contenu masqué par des codes. Le lecteur découvre les informations petit à petit en entrant les codes fournis par l’auteur, sans jamais pouvoir modifier le projet.
+  - **Ce qui peut être verrouillé** : une section entière (vue d’ensemble, trame narrative, personnages, lieux, chronologie, carnet de notes), une carte précise (scène, personnage, lieu, événement, note) ou un champ sensible (synopsis, résumé d’une scène, description, motivation, secret ou arc d’un personnage, description ou ambiance d’un lieu, description d’un événement, contenu d’une note).
+  - **Codes** : un code révèle tous les contenus qui lui sont associés (plusieurs codes permettent un déverrouillage progressif). Ils sont générés au format `XXX-XXX` (sans caractères ambigus), modifiables, et comparés sans tenir compte des majuscules, accents, espaces ni tirets. Les codes sans contenu associé ne sont pas inclus dans le lien.
+  - **Côté lecteur** : le lien s’ouvre sur `index.html#lecture=…`. Le lecteur voit un badge « Lecture seule » et un bouton « Déverrouiller » ; les contenus cachés n’apparaissent jamais dans la page avant leur code (titres, noms et textes compris). Les codes trouvés sont mémorisés dans le navigateur pour ce lien ; « Tout reverrouiller » efface cette progression.
+  - **Images importées** : les images collées ou importées (data URLs) sont retirées du lien par défaut pour le garder court ; une case « Inclure les images importées » permet de les garder. Les images distantes ou relatives (comme celles de la démo) restent toujours incluses. Au-delà de 50 000 caractères, un avertissement signale un lien long.
+  - **Stockage** : la configuration des codes et verrous est enregistrée par projet dans `trame.reader-config.v1` ; les codes déverrouillés par le lecteur sont stockés par empreinte de lien dans `trame.reader.v1`. Cette configuration ne fait pas partie du format du projet : `SCHEMA_VERSION` reste inchangé.
 - **Multi-projets** : création, modification, suppression, import et export JSON, sauvegarde automatique dans le stockage local du navigateur.
 - **Langues** : interface en français, traduction espagnole facultative (Weglot, voir plus bas).
 
@@ -44,12 +50,21 @@ Exemples garantis :
 Pour faire évoluer le format : incrémenter `SCHEMA_VERSION`, ajouter l’étape de migration `N → N+1` dans `MIGRATIONS`, compléter `sanitizeProject`, puis ajouter un test dans `scripts/test-schema.mjs`. Ne jamais modifier une étape déjà publiée.
 
 ```bash
-npm test   # vérifie les migrations, imports, exports et la restauration du stockage
+npm test   # vérifie les migrations, imports, exports, la restauration du stockage et le partage lecture seule
 ```
+
+## Partage en lecture seule (détails techniques)
+
+- **Aucun serveur** : le projet entier est encodé dans le fragment de l’adresse (`#lecture=<jeton>`). Le jeton commence par `1`, puis `z` (JSON compressé avec `deflate-raw` via `CompressionStream`) ou `r` (JSON brut en repli), suivi du contenu en base64url. Le fragment n’est jamais envoyé au serveur.
+- **Format du colis** (`trame-reader`, version 1) : `{ format, version, appVersion, schemaVersion, sharedAt, project, codes, locks }`. À l’ouverture, le projet est nettoyé par le même `sanitizeProject` que les imports. Taille décompressée limitée à 32 Mo.
+- **Verrous** : `{ type: 'category', category }`, `{ type: 'card', kind, id }` ou `{ type: 'field', kind, id, field }`. Un verrou de catégorie couvre ses cartes et leurs champs ; un verrou de carte couvre ses champs.
+- **Codec** : `encodeReaderPayload`, `decodeReaderPayload`, `parseReaderPayload`, `parseReaderHash`, `buildReaderUrl` dans `src/lib/reader.ts`. Le routage `#lecture=` se fait dans `src/main.tsx` et charge `ReaderApp` en différé.
+- **Tests** : `scripts/test-reader.mjs` (normalisation et génération des codes, nettoyage de la configuration, aller-retour du lien compressé et brut, verrous et héritage, descriptions, images).
 
 ## Données personnelles et sauvegarde
 
 - Les projets sont stockés dans le `localStorage` du navigateur (clé `trame.workspace.v1`). Aucun serveur ne reçoit vos textes.
+- Un lien de lecture seule contient le projet dans son fragment (`#lecture=…`) : il n’est jamais envoyé à un serveur, mais toute personne qui possède le lien peut lire le projet (les contenus verrouillés restent dans le lien, protégés par leur code et masqués à l’affichage jusqu’au déverrouillage).
 - Chaque navigateur possède son propre stockage : pour changer d’appareil ou d’adresse, utilisez **Exporter** puis **Importer** dans l’application.
 - Le projet de démonstration « Les Lanternes de Valmore » est créé à la première ouverture s’il n’existe aucune sauvegarde.
 
@@ -74,10 +89,12 @@ index.html
 src/
   App.tsx, main.tsx, store.tsx, types.ts, index.css
   pages/        Overview, Story, Characters, Places, Timeline, Notes
-  components/   BookCover, PlaceArt, ProjectModal, ShareModal, Sidebar, TensionChart, ui
-  lib/          constants, demo, migrations, share, utils
+  components/   BookCover, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
+  reader/       ReaderApp.tsx (application de lecture seule affichée par les liens #lecture=)
+  reader.css    styles du partage en lecture seule et de la vue lecteur
+  lib/          constants, demo, migrations, reader (partage + codes), share, utils
 public/         favicon, portraits de démonstration, traductions générées
-scripts/        test-schema.mjs (tests de compatibilité)
+scripts/        test-schema.mjs (compatibilité), test-reader.mjs (partage lecture seule)
 docs/           build statique publié par GitHub Pages
 sites.manifest.json, sites/   déploiement Freebuff Sites
 ```

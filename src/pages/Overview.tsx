@@ -176,7 +176,7 @@ export function OverviewPage() {
               Voir la chronologie
             </button>
             <button type="button" className="btn btn-hero-ghost" onClick={() => openShare()}>
-              <Share2 size={15} /> Partager en images
+              <Share2 size={15} /> Partager le projet
             </button>
           </div>
         </div>

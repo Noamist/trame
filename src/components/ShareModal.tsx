@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   ImageDown,
   LoaderCircle,
+  LockKeyhole,
   MapPin,
   NotebookPen,
   Share2,
@@ -18,6 +19,7 @@ import {
 import type { Project } from '../types';
 import { useApp } from '../store';
 import { Modal } from './ui';
+import { ReaderSharePanel } from './ReaderSharePanel';
 import { cx, slugify } from '../lib/utils';
 import {
   SHARE_CARD_KINDS,
@@ -61,7 +63,7 @@ interface ZippingState {
   total: number;
 }
 
-export function ShareModal({ project, target, onClose }: { project: Project; target: ShareTarget; onClose: () => void }) {
+function ShareImagesPanel({ project, target, onClose }: { project: Project; target: ShareTarget; onClose: () => void }) {
   const { notify } = useApp();
   const items = useMemo(() => buildShareItems(project), [project]);
   const initial = useMemo(() => shareItemsForTarget(project, target), [project, target]);
@@ -360,15 +362,7 @@ export function ShareModal({ project, target, onClose }: { project: Project; tar
   );
 
   return (
-    <Modal
-      title="Partager en images"
-      subtitle="Une image par catégorie et une image par carte, prêtes à publier ou à envoyer."
-      icon={<Share2 size={18} />}
-      onClose={onClose}
-      size="xl"
-      className="share-modal"
-      footer={footer}
-    >
+    <div className="share-panel">
       <div className="share-layout">
         <aside className="share-side">
           <div className="share-side-scroll">
@@ -530,6 +524,52 @@ export function ShareModal({ project, target, onClose }: { project: Project; tar
           )}
         </section>
       </div>
+      <div className="modal-foot">{footer}</div>
+    </div>
+  );
+}
+
+export function ShareModal({ project, target, onClose }: { project: Project; target: ShareTarget; onClose: () => void }) {
+  const [mode, setMode] = useState<'images' | 'reader'>('images');
+  const readerMode = mode === 'reader';
+  return (
+    <Modal
+      title={readerMode ? 'Partager en lecture seule' : 'Partager en images'}
+      subtitle={
+        readerMode
+          ? 'Un lien vers le site qui affiche le projet sans modification, avec des contenus à débloquer par codes.'
+          : 'Une image par catégorie et une image par carte, prêtes à publier ou à envoyer.'
+      }
+      icon={readerMode ? <LockKeyhole size={18} /> : <Share2 size={18} />}
+      onClose={onClose}
+      size="xl"
+      className="share-modal"
+    >
+      <div className="share-tabs" role="tablist" aria-label="Mode de partage">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!readerMode}
+          className={cx('share-tab', !readerMode && 'active')}
+          onClick={() => setMode('images')}
+        >
+          <ImageIcon size={15} /> En images
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={readerMode}
+          className={cx('share-tab', readerMode && 'active')}
+          onClick={() => setMode('reader')}
+        >
+          <LockKeyhole size={15} /> Lecture seule <span className="share-tab-badge">Codes</span>
+        </button>
+      </div>
+      {readerMode ? (
+        <ReaderSharePanel project={project} onClose={onClose} />
+      ) : (
+        <ShareImagesPanel project={project} target={target} onClose={onClose} />
+      )}
     </Modal>
   );
 }

@@ -28,7 +28,7 @@ import { PLACE_POSITION_SLOTS, autoLayoutPositions, normalizePlaceName, slugify,
 /* -------------------------------------------------------------------------- */
 
 /** Version du logiciel, inscrite dans chaque export. */
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 
 /**
  * Version du format de données.

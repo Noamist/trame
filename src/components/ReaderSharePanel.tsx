@@ -1,0 +1,705 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  CalendarDays,
+  Check,
+  Copy,
+  ExternalLink,
+  GitBranch,
+  KeyRound,
+  Link2,
+  LoaderCircle,
+  MapPin,
+  NotebookPen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
+import type { Project } from '../types';
+import { useApp } from '../store';
+import {
+  EVENT_TYPES,
+  NOTE_CATEGORIES,
+  NOTE_COLORS,
+  PLACE_TYPES,
+  ROLES,
+  STATUSES,
+} from '../lib/constants';
+import { cx, formatShortEventDate, plural, uid } from '../lib/utils';
+import {
+  READER_CATEGORIES,
+  READER_FIELDS,
+  READER_IMAGE_AUTO_LIMIT,
+  READER_LINK_WARN_LENGTH,
+  buildReaderUrl,
+  createReaderPayload,
+  embeddedImageSize,
+  encodeReaderPayload,
+  finalizeReaderConfig,
+  generateReaderCode,
+  indexProject,
+  loadReaderShareConfig,
+  normalizeReaderCode,
+  saveReaderShareConfig,
+  stripEmbeddedImages,
+  targetKey,
+  type ProjectIndex,
+  type ReaderCategory,
+  type ReaderCode,
+  type ReaderFieldKind,
+  type ReaderLock,
+  type ReaderShareConfig,
+  type ReaderTarget,
+} from '../lib/reader';
+
+const CATEGORY_ICONS: Record<ReaderCategory, LucideIcon> = {
+  overview: BookOpen,
+  story: GitBranch,
+  characters: Users,
+  places: MapPin,
+  timeline: CalendarDays,
+  notes: NotebookPen,
+};
+
+const CATEGORY_ACCENTS: Record<ReaderCategory, string> = {
+  overview: '#C55532',
+  story: '#C4512F',
+  characters: '#2E6658',
+  places: '#3B6488',
+  timeline: '#B17D26',
+  notes: '#6C4472',
+};
+
+interface LockFieldItem {
+  target: ReaderTarget;
+  label: string;
+}
+
+interface LockCardItem {
+  key: string;
+  target: ReaderTarget;
+  label: string;
+  meta: string;
+  accent: string;
+  fields: LockFieldItem[];
+}
+
+interface LockGroup {
+  id: ReaderCategory;
+  label: string;
+  meta: string;
+  accent: string;
+  icon: LucideIcon;
+  fields: LockFieldItem[];
+  cards: LockCardItem[];
+}
+
+function fieldTarget(kind: ReaderFieldKind, id: string, field: string): ReaderTarget {
+  return { type: 'field', kind, id, field };
+}
+
+function collectFields(
+  kind: ReaderFieldKind,
+  id: string,
+  values: Record<string, string>,
+): LockFieldItem[] {
+  return READER_FIELDS[kind]
+    .filter((definition) => (values[definition.field] ?? '').trim().length > 0)
+    .map((definition) => ({ target: fieldTarget(kind, id, definition.field), label: definition.label }));
+}
+
+function buildLockGroups(project: Project, index: ProjectIndex): LockGroup[] {
+  const groups: LockGroup[] = [];
+  for (const category of READER_CATEGORIES) {
+    const base: LockGroup = {
+      id: category.id,
+      label: category.label,
+      meta: '',
+      accent: CATEGORY_ACCENTS[category.id],
+      icon: CATEGORY_ICONS[category.id],
+      fields: [],
+      cards: [],
+    };
+    switch (category.id) {
+      case 'overview':
+        base.meta = 'Synopsis et vue d’ensemble';
+        base.fields = collectFields('project', 'project', { synopsis: project.synopsis });
+        break;
+      case 'story':
+        base.meta = `${plural(index.chapters.length, 'scène')} · ${plural(project.acts.length, 'acte')}`;
+        base.cards = index.chapters.map((chapter) => {
+          const act = index.actById.get(chapter.actId);
+          return {
+            key: targetKey({ type: 'card', kind: 'scene', id: chapter.id }),
+            target: { type: 'card', kind: 'scene', id: chapter.id },
+            label: `Scène ${String(chapter.order).padStart(2, '0')} · ${chapter.title}`,
+            meta: STATUSES[chapter.status].label,
+            accent: act?.color ?? '#C4512F',
+            fields: collectFields('scene', chapter.id, { summary: chapter.summary }),
+          };
+        });
+        break;
+      case 'characters':
+        base.meta = `${plural(index.characters.length, 'personnage')} · ${plural(project.relations.length, 'lien')}`;
+        base.cards = index.characters.map((character) => ({
+          key: targetKey({ type: 'card', kind: 'character', id: character.id }),
+          target: { type: 'card', kind: 'character', id: character.id },
+          label: character.name,
+          meta: ROLES[character.role].label,
+          accent: character.color || ROLES[character.role].color,
+          fields: collectFields('character', character.id, {
+            description: character.description,
+            motivation: character.motivation,
+            secret: character.secret,
+            arc: character.arc,
+          }),
+        }));
+        break;
+      case 'places':
+        base.meta = plural(index.places.length, 'lieu');
+        base.cards = index.places.map((place) => ({
+          key: targetKey({ type: 'card', kind: 'place', id: place.id }),
+          target: { type: 'card', kind: 'place', id: place.id },
+          label: place.name,
+          meta: PLACE_TYPES[place.type].label,
+          accent: place.color || PLACE_TYPES[place.type].color,
+          fields: collectFields('place', place.id, {
+            description: place.description,
+            ambiance: place.ambiance,
+          }),
+        }));
+        break;
+      case 'timeline':
+        base.meta = plural(index.events.length, 'événement');
+        base.cards = index.events.map((event) => ({
+          key: targetKey({ type: 'card', kind: 'event', id: event.id }),
+          target: { type: 'card', kind: 'event', id: event.id },
+          label: event.title,
+          meta: `${EVENT_TYPES[event.type].label} · ${formatShortEventDate(event)}`,
+          accent: EVENT_TYPES[event.type].color,
+          fields: collectFields('event', event.id, { description: event.description }),
+        }));
+        break;
+      case 'notes':
+        base.meta = plural(index.notes.length, 'note');
+        base.cards = index.notes.map((note) => ({
+          key: targetKey({ type: 'card', kind: 'note', id: note.id }),
+          target: { type: 'card', kind: 'note', id: note.id },
+          label: note.title,
+          meta: `${NOTE_CATEGORIES[note.category].label}${note.pinned ? ' · épinglée' : ''}`,
+          accent: NOTE_COLORS[note.color].accent,
+          fields: collectFields('note', note.id, { content: note.content }),
+        }));
+        break;
+    }
+    groups.push(base);
+  }
+  return groups;
+}
+
+function LockSelect({
+  value,
+  codes,
+  onChange,
+  label,
+}: {
+  value: string;
+  codes: ReaderCode[];
+  onChange: (next: string) => void;
+  label: string;
+}) {
+  return (
+    <select
+      className={cx('rc-select', value && value !== '__new__' && 'locked')}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={label}
+    >
+      <option value="">Visible</option>
+      {codes.map((code) => (
+        <option key={code.id} value={code.id}>
+          {code.label.trim() || 'Code'} · {code.value.trim() || 'sans code'}
+        </option>
+      ))}
+      <option value="__new__">+ Nouveau code…</option>
+    </select>
+  );
+}
+
+function formatNumber(value: number): string {
+  return value.toLocaleString('fr-FR');
+}
+
+export function ReaderSharePanel({ project, onClose }: { project: Project; onClose: () => void }) {
+  const { notify } = useApp();
+  const [initial] = useState<ReaderShareConfig>(() => loadReaderShareConfig(project));
+  const [codes, setCodes] = useState<ReaderCode[]>(initial.codes);
+  const [locks, setLocks] = useState<ReaderLock[]>(initial.locks);
+
+  const embeddedSize = useMemo(() => embeddedImageSize(project), [project]);
+  const [includeImages, setIncludeImages] = useState<boolean>(() => embeddedSize <= READER_IMAGE_AUTO_LIMIT);
+  const [link, setLink] = useState<{ url: string; loading: boolean; error: string }>({
+    url: '',
+    loading: true,
+    error: '',
+  });
+  const [copied, setCopied] = useState(false);
+  const linkInputRef = useRef<HTMLInputElement>(null);
+
+  const index = useMemo(() => indexProject(project), [project]);
+  const groups = useMemo(() => buildLockGroups(project, index), [project, index]);
+  const finalConfig = useMemo(() => finalizeReaderConfig(project, { codes, locks }), [project, codes, locks]);
+
+  const lockByTarget = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const lock of locks) map.set(targetKey(lock.target), lock.codeId);
+    return map;
+  }, [locks]);
+
+  const lockCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const lock of locks) map.set(lock.codeId, (map.get(lock.codeId) ?? 0) + 1);
+    return map;
+  }, [locks]);
+
+  const codeIssues = useMemo(() => {
+    const duplicates = new Set<string>();
+    const empties = new Set<string>();
+    const seen = new Set<string>();
+    for (const code of codes) {
+      const normalized = normalizeReaderCode(code.value);
+      if (!normalized) {
+        empties.add(code.id);
+        continue;
+      }
+      if (seen.has(normalized)) duplicates.add(code.id);
+      else seen.add(normalized);
+    }
+    return { duplicates, empties };
+  }, [codes]);
+
+  const totalLockable = useMemo(
+    () =>
+      groups.reduce(
+        (sum, group) => sum + 1 + group.fields.length + group.cards.reduce((cardSum, card) => cardSum + 1 + card.fields.length, 0),
+        0,
+      ),
+    [groups],
+  );
+
+  // Mémorise la configuration par projet sur cet appareil.
+  useEffect(() => {
+    const timer = window.setTimeout(() => saveReaderShareConfig(project.id, { codes, locks }), 220);
+    return () => window.clearTimeout(timer);
+  }, [project.id, codes, locks]);
+
+  // Reconstruit le lien (compression) après chaque modification, avec un court délai.
+  useEffect(() => {
+    let cancelled = false;
+    setLink((previous) => ({ url: previous.url, loading: true, error: '' }));
+    setCopied(false);
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const source = includeImages ? project : stripEmbeddedImages(project);
+          const payload = createReaderPayload(source, { codes, locks });
+          const token = await encodeReaderPayload(payload);
+          const url = buildReaderUrl(token, window.location.href);
+          if (!cancelled) setLink({ url, loading: false, error: '' });
+        } catch (error) {
+          if (!cancelled) {
+            setLink({
+              url: '',
+              loading: false,
+              error: error instanceof Error ? error.message : 'Impossible de préparer le lien de lecture.',
+            });
+          }
+        }
+      })();
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [project, codes, locks, includeImages]);
+
+  function makeCode(): ReaderCode {
+    const labels = new Set(codes.map((code) => code.label.trim().toLowerCase()).filter(Boolean));
+    let number = codes.length + 1;
+    while (labels.has(`code ${number}`)) number += 1;
+    return {
+      id: uid('code'),
+      value: generateReaderCode(codes.map((code) => code.value)),
+      label: `Code ${number}`,
+    };
+  }
+
+  function addCode() {
+    setCodes((previous) => [...previous, makeCode()]);
+  }
+
+  function updateCode(id: string, patch: Partial<Pick<ReaderCode, 'label' | 'value'>>) {
+    setCodes((previous) => previous.map((code) => (code.id === id ? { ...code, ...patch } : code)));
+  }
+
+  function regenerateCode(id: string) {
+    setCodes((previous) =>
+      previous.map((code) =>
+        code.id === id
+          ? { ...code, value: generateReaderCode(previous.filter((other) => other.id !== id).map((other) => other.value)) }
+          : code,
+      ),
+    );
+  }
+
+  function removeCode(id: string) {
+    setCodes((previous) => previous.filter((code) => code.id !== id));
+    setLocks((previous) => previous.filter((lock) => lock.codeId !== id));
+  }
+
+  function setTargetCode(target: ReaderTarget, nextCodeId: string) {
+    const key = targetKey(target);
+    if (nextCodeId === '__new__') {
+      const code = makeCode();
+      setCodes((previous) => [...previous, code]);
+      setLocks((previous) => [...previous.filter((lock) => targetKey(lock.target) !== key), { target, codeId: code.id }]);
+      return;
+    }
+    setLocks((previous) => {
+      const rest = previous.filter((lock) => targetKey(lock.target) !== key);
+      return nextCodeId ? [...rest, { target, codeId: nextCodeId }] : rest;
+    });
+  }
+
+  async function copyLink() {
+    if (!link.url || link.loading) return;
+    let done = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link.url);
+        done = true;
+      }
+    } catch {
+      done = false;
+    }
+    if (!done) {
+      try {
+        linkInputRef.current?.focus();
+        linkInputRef.current?.select();
+        done = document.execCommand('copy');
+      } catch {
+        done = false;
+      }
+    }
+    if (done) {
+      setCopied(true);
+      notify('Lien de lecture copié.', 'success');
+      window.setTimeout(() => setCopied(false), 2200);
+    } else {
+      linkInputRef.current?.focus();
+      linkInputRef.current?.select();
+      notify('Copie automatique impossible : sélectionnez le lien puis copiez-le.', 'error');
+    }
+  }
+
+  const linkLength = link.url.length;
+  const finalLockCount = finalConfig.locks.length;
+  const finalCodeCount = finalConfig.codes.length;
+
+  return (
+    <div className="share-panel">
+      <div className="share-layout rc-layout">
+        <aside className="share-side rc-side">
+          <div className="share-side-scroll rc-side-scroll">
+            <div className="rc-side-head">
+              <div>
+                <span className="section-kicker">Codes d’accès</span>
+                <h3>Vos codes</h3>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={addCode}>
+                <Plus size={14} /> Nouveau code
+              </button>
+            </div>
+            <p className="rc-side-help">
+              Un code révèle tous les contenus qui lui sont associés. Donnez-les à vos lecteurs au moment opportun pour
+              éviter les spoilers.
+            </p>
+
+            {codes.length === 0 ? (
+              <div className="rc-codes-empty">
+                <span className="rc-codes-empty-icon">
+                  <KeyRound size={20} />
+                </span>
+                <strong>Aucun code pour l’instant</strong>
+                <p>
+                  Tout le projet sera visible. Créez un code, puis choisissez à droite les sections, cartes ou champs à
+                  verrouiller.
+                </p>
+              </div>
+            ) : (
+              <ul className="rc-codes">
+                {codes.map((code, position) => {
+                  const count = lockCounts.get(code.id) ?? 0;
+                  const duplicate = codeIssues.duplicates.has(code.id);
+                  const empty = codeIssues.empties.has(code.id);
+                  return (
+                    <li key={code.id} className={cx('rc-code', (duplicate || empty) && 'has-issue')}>
+                      <div className="rc-code-top">
+                        <input
+                          className="input input-sm rc-code-label"
+                          value={code.label}
+                          placeholder={`Code ${position + 1}`}
+                          aria-label={`Nom du code ${position + 1}`}
+                          maxLength={40}
+                          onChange={(event) => updateCode(code.id, { label: event.target.value })}
+                        />
+                        <button
+                          type="button"
+                          className="rc-icon-btn"
+                          onClick={() => regenerateCode(code.id)}
+                          title="Générer un autre code"
+                          aria-label="Générer un autre code"
+                        >
+                          <RefreshCw size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          className="rc-icon-btn danger"
+                          onClick={() => removeCode(code.id)}
+                          title="Supprimer ce code"
+                          aria-label="Supprimer ce code"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <div className="rc-code-value-wrap">
+                        <KeyRound size={13} className="rc-code-key" aria-hidden="true" />
+                        <input
+                          className={cx('input input-sm rc-code-value', (duplicate || empty) && 'has-error')}
+                          value={code.value}
+                          placeholder="Ex. PHARE-1927"
+                          aria-label={`Code ${position + 1}`}
+                          maxLength={32}
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) => updateCode(code.id, { value: event.target.value.toUpperCase() })}
+                        />
+                      </div>
+                      <div className="rc-code-foot">
+                        {duplicate ? (
+                          <span className="rc-code-warn">Ce code est déjà utilisé plus haut.</span>
+                        ) : empty ? (
+                          <span className="rc-code-warn">Entrez un code non vide.</span>
+                        ) : count === 0 ? (
+                          <span className="rc-code-count muted">Aucun contenu associé</span>
+                        ) : (
+                          <span className="rc-code-count">
+                            {count} contenu{count > 1 ? 's' : ''} verrouillé{count > 1 ? 's' : ''}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="rc-linkblock">
+            <div className="rc-linkblock-head">
+              <span className="section-kicker">Lien de lecture</span>
+              {link.url && !link.loading ? (
+                <a className="text-link" href={link.url} target="_blank" rel="noreferrer">
+                  <ExternalLink size={12} /> Ouvrir l’aperçu
+                </a>
+              ) : (
+                <span className="text-link is-disabled">
+                  <ExternalLink size={12} /> Ouvrir l’aperçu
+                </span>
+              )}
+            </div>
+            <div className="rc-link-input-wrap">
+              <Link2 size={14} className="rc-link-icon" aria-hidden="true" />
+              <input
+                ref={linkInputRef}
+                className="input input-sm rc-link-input"
+                readOnly
+                value={link.url}
+                placeholder={link.loading ? 'Préparation du lien…' : ''}
+                aria-label="Lien de lecture seule"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              {link.loading && <LoaderCircle size={14} className="spin rc-link-spin" aria-hidden="true" />}
+            </div>
+            <div className="rc-link-meta">
+              <span className={cx('rc-link-size', linkLength > READER_LINK_WARN_LENGTH && 'warn')}>
+                {link.loading
+                  ? 'Mise à jour…'
+                  : link.url
+                    ? `${formatNumber(linkLength)} caractères`
+                    : ''}
+              </span>
+              {embeddedSize > 0 && (
+                <label className="rc-images-toggle">
+                  <input
+                    type="checkbox"
+                    checked={includeImages}
+                    onChange={(event) => setIncludeImages(event.target.checked)}
+                  />
+                  Inclure les images importées
+                </label>
+              )}
+            </div>
+            {!includeImages && embeddedSize > 0 && (
+              <p className="rc-link-note">
+                Images importées retirées pour garder un lien court. Couvertures, lieux et personnages gardent leur
+                illustration d’origine (dessin ou initiales).
+              </p>
+            )}
+            {includeImages && embeddedSize > 0 && linkLength > READER_LINK_WARN_LENGTH && (
+              <p className="rc-link-note warn">
+                Lien long ({formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le
+                couper. Décochez les images pour un lien plus court.
+              </p>
+            )}
+            {link.error && (
+              <p className="field-error" role="alert">
+                {link.error}
+              </p>
+            )}
+          </div>
+        </aside>
+
+        <section className="share-preview rc-pane">
+          <header className="share-preview-head">
+            <div>
+              <span className="section-kicker">Contenus verrouillables</span>
+              <h3>Choisissez ce qui reste caché</h3>
+            </div>
+            <span className="share-preview-meta">
+              {finalLockCount === 0
+                ? 'Aucun contenu verrouillé'
+                : `${finalLockCount} sur ${totalLockable} verrouillé${finalLockCount > 1 ? 's' : ''}`}
+            </span>
+          </header>
+          <div className="rc-scroll">
+            <p className="rc-hint">
+              Chaque ligne est soit <strong>visible</strong>, soit associée à un code. Les champs sensibles (secret,
+              résumé, description…) se verrouillent séparément de leur carte.
+            </p>
+            {groups.map((group) => {
+              const Icon = group.icon;
+              const groupTarget: ReaderTarget = { type: 'category', category: group.id };
+              return (
+                <div key={group.id} className="rc-group">
+                  <div className="rc-cat-row">
+                    <span
+                      className="rc-cat-icon"
+                      style={{ color: group.accent, background: `${group.accent}1c` }}
+                      aria-hidden="true"
+                    >
+                      <Icon size={16} />
+                    </span>
+                    <div className="rc-row-main">
+                      <strong>{group.label}</strong>
+                      <small>
+                        {group.meta} · toute la section
+                      </small>
+                    </div>
+                    <LockSelect
+                      value={lockByTarget.get(targetKey(groupTarget)) ?? ''}
+                      codes={codes}
+                      onChange={(next) => setTargetCode(groupTarget, next)}
+                      label={`Accès à la section ${group.label}`}
+                    />
+                  </div>
+
+                  {group.fields.map((field) => (
+                    <div key={targetKey(field.target)} className="rc-row depth-1">
+                      <div className="rc-row-main">
+                        <strong>{field.label}</strong>
+                      </div>
+                      <LockSelect
+                        value={lockByTarget.get(targetKey(field.target)) ?? ''}
+                        codes={codes}
+                        onChange={(next) => setTargetCode(field.target, next)}
+                        label={`Accès au champ ${field.label} du projet`}
+                      />
+                    </div>
+                  ))}
+
+                  {group.cards.length === 0 && group.fields.length === 0 && (
+                    <p className="rc-group-empty">Aucun contenu dans cette catégorie.</p>
+                  )}
+
+                  {group.cards.map((card) => (
+                    <Fragment key={card.key}>
+                      <div className="rc-row depth-1">
+                        <span className="rc-row-dot" style={{ background: card.accent }} aria-hidden="true" />
+                        <div className="rc-row-main">
+                          <strong>{card.label}</strong>
+                          <small>{card.meta}</small>
+                        </div>
+                        <LockSelect
+                          value={lockByTarget.get(card.key) ?? ''}
+                          codes={codes}
+                          onChange={(next) => setTargetCode(card.target, next)}
+                          label={`Accès à ${card.label}`}
+                        />
+                      </div>
+                      {card.fields.map((field) => (
+                        <div key={targetKey(field.target)} className="rc-row depth-2">
+                          <div className="rc-row-main">
+                            <strong>{field.label}</strong>
+                            <small>champ de « {card.label} »</small>
+                          </div>
+                          <LockSelect
+                            value={lockByTarget.get(targetKey(field.target)) ?? ''}
+                            codes={codes}
+                            onChange={(next) => setTargetCode(field.target, next)}
+                            label={`Accès au champ ${field.label} de ${card.label}`}
+                          />
+                        </div>
+                      ))}
+                    </Fragment>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      <div className="modal-foot rc-foot">
+        <div className="share-foot-count">
+          <strong>
+            {finalLockCount === 0
+              ? 'Lecture seule, sans code'
+              : `${plural(finalCodeCount, 'code')} · ${plural(finalLockCount, 'contenu verrouillé', 'contenus verrouillés')}`}
+          </strong>
+          <small>
+            {finalLockCount === 0
+              ? 'Tout le projet sera visible par le lecteur. Aucune modification n’est possible.'
+              : 'Les lecteurs découvrent le reste en entrant les codes, sans jamais modifier le projet.'}
+          </small>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          Fermer
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => void copyLink()} disabled={!link.url || link.loading}>
+          {copied ? (
+            <>
+              <Check size={15} /> Lien copié
+            </>
+          ) : (
+            <>
+              <Copy size={15} /> Copier le lien
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}

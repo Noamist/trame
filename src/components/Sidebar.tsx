@@ -257,7 +257,7 @@ export function Sidebar() {
 
         <div className="sidebar-footer">
           <div className="sidebar-actions">
-            <button type="button" onClick={() => openShare()} disabled={!activeProject} title="Partager le projet en images">
+            <button type="button" onClick={() => openShare()} disabled={!activeProject} title="Partager le projet">
               <Share2 size={15} /> Partager
             </button>
             <button type="button" onClick={exportActiveProject} disabled={!activeProject} title="Exporter le projet en JSON">

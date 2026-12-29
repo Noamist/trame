@@ -152,8 +152,8 @@ function Shell() {
                 type="button"
                 className="btn btn-soft btn-sm topbar-share"
                 onClick={() => openShare()}
-                title="Partager le projet en images"
-                aria-label="Partager le projet en images"
+                title="Partager le projet"
+                aria-label="Partager le projet"
               >
                 <Share2 size={15} /> <span className="topbar-share-label">Partager</span>
               </button>
