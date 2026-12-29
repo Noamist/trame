@@ -1,0 +1,38 @@
+name: Sync source (temporaire)
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Telecharger la source
+        run: |
+          curl -fsSL --retry 5 --retry-delay 3 -H "Accept: application/octet-stream" -o /tmp/trame-source.tar.gz "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=${{ github.run_id }}"
+          test -s /tmp/trame-source.tar.gz
+      - name: Remplacer les fichiers
+        run: |
+          rm -rf docs src public scripts sites
+          tar -xzf /tmp/trame-source.tar.gz -C .
+          test -f src/components/MapBackdrop.tsx
+          test -f docs/.nojekyll
+          test -f docs/index.html
+          grep -q '1.4.0' package.json
+          grep -q 'SCHEMA_VERSION = 3' src/lib/migrations.ts
+      - name: Commit et push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publier Trame 1.4.0 (cartes multiples et liens entre lieux)" || echo "Rien a committer"
+          git push origin HEAD:main
