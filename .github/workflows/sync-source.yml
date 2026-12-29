@@ -1,0 +1,46 @@
+name: Sync source from preview
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Télécharger l'archive source
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Accept: application/octet-stream" "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz?sync=${{ github.run_id }}" -o /tmp/trame-source.tar.gz
+          ls -l /tmp/trame-source.tar.gz
+          tar -tzf /tmp/trame-source.tar.gz | grep -q '^src/lib/reader.ts$'
+      - name: Extraire et vérifier
+        run: |
+          set -euo pipefail
+          rm -rf docs src public scripts sites
+          tar -xzf /tmp/trame-source.tar.gz
+          test -f package.json
+          grep -q '"version": "1.4.1"' package.json
+          test -f src/lib/reader.ts
+          test -f docs/index.html
+          test -f docs/.nojekyll
+      - name: Committer et pousser
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Aucun changement"
+          else
+            git commit -m "Publier Trame 1.4.1 : images dans la trame partagée en lecture"
+            git push origin HEAD:main
+          fi
