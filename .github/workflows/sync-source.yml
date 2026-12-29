@@ -21,7 +21,8 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 5 --retry-delay 3 -o /tmp/trame-source.tar.gz "https://trame-atelier-de-roman-w6llch-preview.freebuff.site/trame-source.tar.gz"
-          tar -tzf /tmp/trame-source.tar.gz | head -n 10
+          tar -tzf /tmp/trame-source.tar.gz > /tmp/trame-source-list.txt
+          wc -l /tmp/trame-source-list.txt
           tar -xzf /tmp/trame-source.tar.gz -C .
       - name: Enregistrer le commit
         run: |
