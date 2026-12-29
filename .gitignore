@@ -1,0 +1,11 @@
+.env*
+!.env.example
+.weglot-sandbox/
+public/translations/
+src/weglot/metadata-*
+src/weglot/*.log
+src/weglot/cache/
+node_modules/
+dist/
+qa*/
+*.tsbuildinfo
