@@ -1471,7 +1471,13 @@ function UnlockDialog({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{ labels: string[] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const successRef = useRef<HTMLDivElement>(null);
   const remaining = payload.codes.filter((code) => !unlocked.has(code.id)).length;
+
+  // Écran court (téléphone à l'horizontale) : le compte rendu reste visible après le déverrouillage.
+  useEffect(() => {
+    if (success) successRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [success]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1577,7 +1583,7 @@ function UnlockDialog({
       </form>
 
       {success && (
-        <div className="reader-unlock-success" role="status">
+        <div ref={successRef} className="reader-unlock-success" role="status">
           <span className="reader-unlock-success-icon">
             <CheckCircle2 size={18} />
           </span>

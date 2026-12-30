@@ -2842,6 +2842,18 @@
   .reader-unlock-card {
     flex-wrap: wrap;
   }
+
+  /* Le pied reste accessible pendant le défilement de la liste des contenus. */
+  .share-modal .modal-body {
+    scroll-padding-bottom: 96px;
+  }
+
+  .rc-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 8;
+    box-shadow: 0 -8px 24px rgba(32, 33, 28, 0.1);
+  }
 }
 
 @media (max-width: 640px) {
@@ -2879,8 +2891,8 @@
     display: none;
   }
 
-  /* Le lecteur ouvert par fichier garde de la place pour « Déverrouiller » et « Quitter ». */
-  .reader-root.has-exit .reader-badge {
+  /* Sur téléphone, la pastille « Lecture seule » cède la place aux boutons du lecteur. */
+  .reader-badge {
     display: none;
   }
 
@@ -3012,10 +3024,53 @@
     height: 34px;
     padding: 0 11px;
     font-size: 12px;
+    white-space: nowrap;
+  }
+
+  /* En-tête plus compact pour laisser de la place aux contenus verrouillables. */
+  .share-modal .modal-head {
+    gap: 10px;
+    padding: 13px 14px 11px;
+  }
+
+  .share-modal .modal-head h2 {
+    font-size: 19px;
+  }
+
+  .share-modal .modal-head p {
+    margin-top: 3px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .share-modal .modal-head-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
   }
 
   .rc-lock-btn {
     width: 138px;
+    height: 34px;
+  }
+
+  .rc-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rc-picker-list {
+    max-height: 168px;
+  }
+
+  .rc-picker-link {
+    min-height: 32px;
+    padding: 4px 8px;
+  }
+
+  .rc-picker-option input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
   }
 
   .rc-row.depth-1 {
@@ -3054,10 +3109,7 @@
   }
 
   .rc-foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 8;
-    box-shadow: 0 -8px 24px rgba(32, 33, 28, 0.1);
+    padding: 8px 14px;
   }
 
   .rc-foot .share-foot-count {
@@ -3072,14 +3124,70 @@
     flex-direction: column;
   }
 
+  .reader-code-row .reader-code-input {
+    flex: none;
+    width: 100%;
+  }
+
   .reader-code-row .btn {
     width: 100%;
   }
 }
 
 @media (max-width: 380px) {
-  .reader-badge {
+  .share-tabs {
+    padding: 8px 10px;
+  }
+
+  .share-tab {
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 11.5px;
+  }
+
+  .share-tab-badge {
     display: none;
+  }
+
+  .share-modal .modal-head p {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 350px) {
+  /* Téléphone très étroit : le nom laisse la place à « Déverrouiller » et « Quitter ». */
+  .reader-brand-name {
+    display: none;
+  }
+}
+
+/* Téléphone à l'horizontale : l'en-tête se réduit pour garder de la place utile. */
+@media (max-width: 900px) and (max-height: 560px) {
+  .share-modal .modal-head {
+    align-items: center;
+    padding: 10px 14px;
+  }
+
+  .share-modal .modal-head h2 {
+    font-size: 19px;
+  }
+
+  .share-modal .modal-head-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .share-modal .modal-head p {
+    display: none;
+  }
+
+  .share-tabs {
+    padding: 6px 12px;
+  }
+
+  .rc-foot {
+    padding: 8px 14px;
   }
 }
 
