@@ -1381,6 +1381,7 @@ img {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: min(480px, calc(100vw - 32px));
   padding: 11px 12px 11px 14px;
   border-radius: 14px;
@@ -2437,6 +2438,202 @@ img {
 .template-option.active .template-radio {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+/* Modale d'import de fiches (personnages et lieux) */
+.card-import {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-import-drop {
+  justify-content: flex-start;
+  min-height: 104px;
+}
+
+.card-import-error {
+  margin: 0;
+}
+
+.card-import-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.card-import-notes strong {
+  color: var(--ink);
+}
+
+.card-import-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fbf8f2;
+}
+
+.card-import-file-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+
+.card-import-file > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.card-import-file strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-import-file small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-import-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  background: #fbf8f2;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.card-import-option:hover:not(:disabled) {
+  border-color: #cbbfa9;
+  background: #fffdf8;
+}
+
+.card-import-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft-2);
+}
+
+.card-import-option:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.card-import-check {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border: 1.5px solid #c9bda8;
+  border-radius: 6px;
+  background: #fffdf8;
+  color: #fffaf0;
+}
+
+.card-import-option.active .card-import-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.card-import-option-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #ffffff;
+  color: var(--ink-soft);
+}
+
+.card-import-option.active .card-import-option-icon {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.card-import-option-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.card-import-option-text strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.card-import-option-text strong em {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ece5d8;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.card-import-option.active .card-import-option-text strong em {
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--accent-deep);
+}
+
+.card-import-option-text small {
+  color: var(--ink-soft);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.card-import-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.55;
 }
 
 /* --------------------------------------------------------------------------

@@ -20,6 +20,7 @@ import {
   Search,
   Share2,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import type {
@@ -36,6 +37,7 @@ import {
   STRENGTH_LABELS,
 } from '../lib/constants';
 import { useApp } from '../store';
+import { CardImportModal } from '../components/CardImportModal';
 import {
   autoLayoutPositions,
   clamp,
@@ -786,6 +788,7 @@ export function CharactersPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedRelationId, setSelectedRelationId] = useState<string | null>(null);
   const [charModal, setCharModal] = useState<{ character: Character | null } | null>(null);
+  const [cardImportOpen, setCardImportOpen] = useState(false);
   const [relationModal, setRelationModal] = useState<{ relation: Relation | null; presetFrom?: string } | null>(null);
   const [confirmRelDelete, setConfirmRelDelete] = useState<Relation | null>(null);
   const [search, setSearch] = useState('');
@@ -998,6 +1001,9 @@ export function CharactersPage() {
               ]}
             />
           )}
+          <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
+            <Upload size={16} /> Importer des fiches
+          </button>
           <button type="button" className="btn btn-ghost" onClick={() => openRelation()}>
             <Link2 size={16} /> Nouveau lien
           </button>
@@ -1014,9 +1020,14 @@ export function CharactersPage() {
             title="Votre distribution prend vie ici"
             text="Créez votre premier personnage : un nom, une accroche, un désir. Ajoutez ensuite d’autres visages et reliez-les pour voir se dessiner le réseau de votre roman."
             action={
-              <button type="button" className="btn btn-primary" onClick={() => setCharModal({ character: null })}>
-                <Plus size={16} /> Créer mon premier personnage
-              </button>
+              <>
+                <button type="button" className="btn btn-primary" onClick={() => setCharModal({ character: null })}>
+                  <Plus size={16} /> Créer mon premier personnage
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
+                  <Upload size={16} /> Importer des fiches
+                </button>
+              </>
             }
           />
         </div>
@@ -1617,6 +1628,19 @@ export function CharactersPage() {
           relation={relationModal.relation}
           presetFrom={relationModal.presetFrom}
           onClose={() => setRelationModal(null)}
+        />
+      )}
+
+      {cardImportOpen && (
+        <CardImportModal
+          initialKind="characters"
+          onClose={() => setCardImportOpen(false)}
+          onImported={(result) => {
+            if (result.firstCharacterId) {
+              setSelectedId(result.firstCharacterId);
+              setSelectedRelationId(null);
+            }
+          }}
         />
       )}
 

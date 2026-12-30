@@ -27,6 +27,7 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
   - **Images** : les images importées (couvertures, scènes, personnages, lieux, événements) sont incluses dans le lien et dans le fichier de lecture par défaut et s’affichent dans toutes les sections du lecteur, y compris sur les épingles des cartes. Pour raccourcir le lien, elles sont recopiées en WebP à la taille utile dans le lecteur (avatars 192 px, fiches 560 à 640 px au plus), puis réduites progressivement tant que le lien dépasse environ 60 000 caractères (sous la limite de 65 536 d’une messagerie courante) ; le projet d’origine n’est pas modifié et le panneau indique la taille gagnée. Dans le fichier de lecture, elles sont conservées telles quelles, sans recompression. Une image absente ou qui ne se charge pas laisse place à l’illustration de remplacement (dessin, couverture dessinée ou initiales). La case « Inclure les images importées » permet de retirer entièrement les images importées pour obtenir un lien encore plus court. Les images distantes ou relatives (comme celles de la démo) restent toujours incluses. Au-delà de 60 000 caractères, un avertissement signale un lien long ; au-delà de 2 millions, il prévient que les navigateurs ne peuvent plus l’ouvrir.
   - **Stockage** : la configuration des codes et verrous est enregistrée par projet dans `trame.reader-config.v1` ; les codes déverrouillés par le lecteur sont stockés par empreinte de lien dans `trame.reader.v1`. Cette configuration ne fait pas partie du format du projet : `SCHEMA_VERSION` reste inchangé.
   - **Sur téléphone** : le panneau de partage et le lecteur tiennent dans les écrans étroits (onglets sur une ligne, en-tête compact, actions de partage collantes en bas, liste dépliante des codes dégagée du pied, cibles tactiles agrandies). Le bouton « Déverrouiller » reste entier dès 320 px ; à l’horizontale, l’en-tête du partage se réduit et le compte rendu d’un code trouvé reste visible.
+- **Import de fiches seulement** : depuis les pages Personnages ou Lieux, le bouton « Importer des fiches » lit un export Trame (`.json`, toutes versions) et ne reprend que les fiches personnages et/ou lieux cochées, sans importer les scènes, événements, notes, cartes ni liens du fichier. Les fiches arrivent dans le projet actif avec leur image, leur description et leurs attributs ; les liens lieu → personnage sont réajustés vers les fiches du projet. Les fiches qui portent déjà le même nom sont ignorées. Les nouveaux lieux sont posés sur la carte active et les nouveaux personnages sur le graphe. Les fiches importées font partie du projet : elles sont enregistrées automatiquement et comprises dans l’export JSON global du projet.
 - **Multi-projets** : création, modification, suppression, import et export JSON, sauvegarde automatique dans le stockage local du navigateur.
 - **Langues** : interface en français, traduction espagnole facultative (Weglot, voir plus bas).
 
@@ -53,7 +54,7 @@ Exemples garantis :
 Pour faire évoluer le format : incrémenter `SCHEMA_VERSION`, ajouter l’étape de migration `N → N+1` dans `MIGRATIONS`, compléter `sanitizeProject`, puis ajouter un test dans `scripts/test-schema.mjs`. Ne jamais modifier une étape déjà publiée.
 
 ```bash
-npm test   # vérifie les migrations, imports, exports, la restauration du stockage et le partage lecture seule
+npm test   # vérifie les migrations, imports, exports, l’import de fiches, la restauration du stockage et le partage lecture seule
 ```
 
 ## Partage en lecture seule (détails techniques)
@@ -95,12 +96,12 @@ index.html
 src/
   App.tsx, main.tsx, store.tsx, types.ts, index.css
   pages/        Overview, Story, Characters, Places, Timeline, Notes
-  components/   BookCover, MapBackdrop, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
+  components/   BookCover, CardImportModal, MapBackdrop, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
   reader/       ReaderApp.tsx (application de lecture seule affichée par les liens #lecture= ou les fichiers de lecture)
   reader.css    styles du partage en lecture seule et de la vue lecteur
-  lib/          constants, demo, migrations, reader (partage + codes), readerDocument, readerImages, share, utils
+  lib/          cardImport, constants, demo, migrations, reader (partage + codes), readerDocument, readerImages, share, utils
 public/         favicon, portraits de démonstration, traductions générées
-scripts/        test-schema.mjs (compatibilité), test-reader.mjs (partage lecture seule)
+scripts/        test-schema.mjs (compatibilité), test-reader.mjs (partage lecture seule), test-card-import.mjs (import de fiches)
 docs/           build statique publié par GitHub Pages
 sites.manifest.json, sites/   déploiement Freebuff Sites
 ```

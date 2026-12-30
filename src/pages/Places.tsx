@@ -25,6 +25,7 @@ import {
   Share2,
   Trash2,
   Trees,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ import {
   STATUSES,
 } from '../lib/constants';
 import { useApp } from '../store';
+import { CardImportModal } from '../components/CardImportModal';
 import {
   clamp,
   cx,
@@ -1092,6 +1094,7 @@ export function PlacesPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(activePins[0]?.placeId ?? null);
   const [placeModal, setPlaceModal] = useState<{ place: Place | null } | null>(null);
+  const [cardImportOpen, setCardImportOpen] = useState(false);
   const [mapModal, setMapModal] = useState<{ map: StoryMap | null } | null>(null);
   const [linkModal, setLinkModal] = useState<{ link: PlaceLink | null; preset?: { fromId: string; toId: string } } | null>(
     null,
@@ -1498,6 +1501,9 @@ export function PlacesPage() {
               ]}
             />
           )}
+          <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
+            <Upload size={16} /> Importer des fiches
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => setPlaceModal({ place: null })}>
             <Plus size={17} /> Nouveau lieu
           </button>
@@ -1511,9 +1517,14 @@ export function PlacesPage() {
             title="Vos décors prennent vie ici"
             text="Créez votre premier lieu : un nom, une ambiance, une image. Placez-le sur la carte et rattachez-y les scènes, les événements et les personnages qui y vivent."
             action={
-              <button type="button" className="btn btn-primary" onClick={() => setPlaceModal({ place: null })}>
-                <Plus size={16} /> Créer mon premier lieu
-              </button>
+              <>
+                <button type="button" className="btn btn-primary" onClick={() => setPlaceModal({ place: null })}>
+                  <Plus size={16} /> Créer mon premier lieu
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
+                  <Upload size={16} /> Importer des fiches
+                </button>
+              </>
             }
           />
         </div>
@@ -2102,6 +2113,20 @@ export function PlacesPage() {
           place={placeModal.place}
           onClose={() => setPlaceModal(null)}
           onSaved={handlePlaceSaved}
+        />
+      )}
+
+      {cardImportOpen && (
+        <CardImportModal
+          initialKind="places"
+          mapId={activeMap.id}
+          onClose={() => setCardImportOpen(false)}
+          onImported={(result) => {
+            if (result.firstPlaceId) {
+              setView('map');
+              setSelectedId(result.firstPlaceId);
+            }
+          }}
         />
       )}
 

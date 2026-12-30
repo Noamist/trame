@@ -34,6 +34,13 @@ import {
   loadReaderDocument,
   storeReaderDocument,
 } from './lib/readerDocument';
+import {
+  EMPTY_CARD_IMPORT_RESULT,
+  mergeCardsIntoProject,
+  type CardImportResult,
+  type CardImportSelection,
+  type CardImportSource,
+} from './lib/cardImport';
 
 type SaveStatus = 'saving' | 'saved' | 'error';
 type ToastTone = 'success' | 'error' | 'info';
@@ -71,6 +78,8 @@ interface AppContextValue {
   connectProject: (id: string) => void;
   exportActiveProject: () => void;
   importProjectFile: (file: File) => Promise<void>;
+  /** Ajoute au projet actif les fiches personnages et lieux d'un export Trame. */
+  importCards: (source: CardImportSource, selection: CardImportSelection, mapId?: string | null) => CardImportResult;
   readerDocument: ReaderDocument | null;
   /** Vrai pendant la relecture du fichier de lecture conservé au démarrage. */
   readerRestoring: boolean;
@@ -392,6 +401,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
+  const importCards = useCallback(
+    (source: CardImportSource, selection: CardImportSelection, mapId: string | null = null): CardImportResult => {
+      if (!activeProject) return { ...EMPTY_CARD_IMPORT_RESULT };
+      const { project, result } = mergeCardsIntoProject(activeProject, source, selection, mapId);
+      if (result.charactersAdded > 0 || result.placesAdded > 0) {
+        const updated = { ...project, updatedAt: Date.now() };
+        setProjects((prev) => prev.map((item) => (item.id === activeProject.id ? updated : item)));
+      }
+      return result;
+    },
+    [activeProject],
+  );
+
   const value: AppContextValue = {
     projects,
     activeProject,
@@ -414,6 +436,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectProject,
     exportActiveProject,
     importProjectFile,
+    importCards,
     readerDocument,
     readerRestoring,
     closeReaderDocument,

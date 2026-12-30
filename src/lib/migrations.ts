@@ -42,7 +42,7 @@ import {
 /* -------------------------------------------------------------------------- */
 
 /** Version du logiciel, inscrite dans chaque export. */
-export const APP_VERSION = '1.6.1';
+export const APP_VERSION = '1.7.0';
 
 /**
  * Version du format de données.
