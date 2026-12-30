@@ -7,7 +7,8 @@ import { slugify } from './utils.ts';
 /* -------------------------------------------------------------------------- */
 
 export const READER_FORMAT = 'trame-reader';
-export const READER_VERSION = 1;
+/** Version 2 : un même contenu peut être verrouillé par plusieurs codes (entrées multiples). */
+export const READER_VERSION = 2;
 export const READER_HASH_PREFIX = '#lecture=';
 export const READER_TOKEN_VERSION = '1';
 export const READER_CONFIG_KEY = 'trame.reader-config.v1';
@@ -44,6 +45,11 @@ export interface ReaderCode {
   label: string;
 }
 
+/**
+ * Un verrou associe un contenu à un code. Plusieurs verrous peuvent viser le
+ * même contenu avec des codes différents : le contenu s'ouvre dès que l'un de
+ * ces codes est trouvé (ET entre les niveaux, OU entre les codes d'un niveau).
+ */
 export interface ReaderLock {
   target: ReaderTarget;
   codeId: string;
@@ -269,8 +275,9 @@ export function generateReaderCode(existingValues: string[] = []): string {
 
 /**
  * Nettoie une configuration de verrouillage : codes valides et uniques,
- * verrous rattachés à un contenu existant et à un code connu.
- * Les codes sans contenu associé sont conservés.
+ * verrous rattachés à un contenu existant et à un code connu. Un contenu peut
+ * avoir plusieurs verrous (un par code) ; un même couple contenu + code n'est
+ * gardé qu'une fois. Les codes sans contenu associé sont conservés.
  */
 export function sanitizeReaderConfig(project: Project, raw: unknown): ReaderShareConfig {
   const index = indexProject(project);
@@ -309,7 +316,7 @@ export function sanitizeReaderConfig(project: Project, raw: unknown): ReaderShar
   }
 
   const locks: ReaderLock[] = [];
-  const seenTargets = new Set<string>();
+  const seenLocks = new Set<string>();
   for (const item of rawLocks) {
     if (!isRecord(item)) continue;
     const rawCodeId = typeof item.codeId === 'string' ? item.codeId : '';
@@ -317,9 +324,9 @@ export function sanitizeReaderConfig(project: Project, raw: unknown): ReaderShar
     if (!codeId || !byId.has(codeId)) continue;
     const target = readTarget(item.target, index);
     if (!target) continue;
-    const key = targetKey(target);
-    if (seenTargets.has(key)) continue;
-    seenTargets.add(key);
+    const key = `${targetKey(target)}\u0000${codeId}`;
+    if (seenLocks.has(key)) continue;
+    seenLocks.add(key);
     locks.push({ target, codeId });
   }
 
@@ -395,9 +402,17 @@ export interface ReaderAccess {
 
 export function createReaderAccess(locks: ReaderLock[], unlockedCodeIds: Iterable<string>): ReaderAccess {
   const unlocked = new Set(unlockedCodeIds);
-  const lockedKeys = new Set<string>();
+  // Codes associés à chaque contenu : un seul code trouvé suffit à l'ouvrir.
+  const codesByTarget = new Map<string, string[]>();
   for (const lock of locks) {
-    if (!unlocked.has(lock.codeId)) lockedKeys.add(targetKey(lock.target));
+    const key = targetKey(lock.target);
+    const codeIds = codesByTarget.get(key);
+    if (codeIds) codeIds.push(lock.codeId);
+    else codesByTarget.set(key, [lock.codeId]);
+  }
+  const lockedKeys = new Set<string>();
+  for (const [key, codeIds] of codesByTarget) {
+    if (!codeIds.some((codeId) => unlocked.has(codeId))) lockedKeys.add(key);
   }
 
   const isCategoryLocked = (category: ReaderCategory): boolean =>
@@ -414,6 +429,17 @@ export function createReaderAccess(locks: ReaderLock[], unlockedCodeIds: Iterabl
   };
 
   return { isCategoryLocked, isCardLocked, isFieldLocked };
+}
+
+function isTargetLocked(access: ReaderAccess, target: ReaderTarget): boolean {
+  if (target.type === 'category') return access.isCategoryLocked(target.category);
+  if (target.type === 'card') return access.isCardLocked(target.kind, target.id);
+  return access.isFieldLocked(target.kind, target.id, target.field);
+}
+
+/** Vrai s'il reste au moins un contenu verrouillé (un code manquant sur un niveau). */
+export function hasLockedTargets(locks: ReaderLock[], access: ReaderAccess): boolean {
+  return locks.some((lock) => isTargetLocked(access, lock.target));
 }
 
 export interface ReaderCount {
@@ -494,9 +520,31 @@ export function describeReaderTarget(payload: ReaderPayload, target: ReaderTarge
   return `${note?.title ?? 'Note'} · ${fieldLabel}`;
 }
 
-/** Liste des contenus qu'un code donné révèle. */
-export function describeUnlockedTargets(payload: ReaderPayload, codeId: string): string[] {
-  return payload.locks.filter((lock) => lock.codeId === codeId).map((lock) => describeReaderTarget(payload, lock.target));
+/**
+ * Liste des contenus qu'un code donné révèle en plus des codes déjà trouvés
+ * (`unlockedCodeIds`). Un contenu déjà visible par un autre code, ou encore
+ * masqué par un verrou parent, n'est pas annoncé.
+ */
+export function describeUnlockedTargets(
+  payload: ReaderPayload,
+  codeId: string,
+  unlockedCodeIds: Iterable<string> = [],
+): string[] {
+  const before = createReaderAccess(payload.locks, unlockedCodeIds);
+  const nextUnlocked = new Set(unlockedCodeIds);
+  nextUnlocked.add(codeId);
+  const after = createReaderAccess(payload.locks, nextUnlocked);
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const lock of payload.locks) {
+    if (lock.codeId !== codeId) continue;
+    const key = targetKey(lock.target);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!isTargetLocked(before, lock.target) || isTargetLocked(after, lock.target)) continue;
+    labels.push(describeReaderTarget(payload, lock.target));
+  }
+  return labels;
 }
 
 /* -------------------------------------------------------------------------- */

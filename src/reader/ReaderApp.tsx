@@ -53,6 +53,7 @@ import {
   decodeReaderPayload,
   describeUnlockedTargets,
   fingerprintToken,
+  hasLockedTargets,
   indexProject,
   loadReaderUnlocks,
   normalizeReaderCode,
@@ -338,6 +339,8 @@ function OverviewSection({ payload, index, access, unlocked, onUnlock, setSectio
   const foundCodes = codes.filter((code) => unlocked.has(code.id)).length;
   const remainingCodes = codes.length - foundCodes;
   const progressPercent = codes.length > 0 ? Math.round((foundCodes / codes.length) * 100) : 0;
+  // Un contenu peut avoir plusieurs codes : tout peut être visible sans que tous les codes soient trouvés.
+  const allUnlocked = !hasLockedTargets(payload.locks, access);
 
   const stats: Array<{ id: ReaderCategory; label: string; count: ReaderCount; icon: LucideIcon }> = [
     { id: 'story', label: 'Scènes', count: counts.scene, icon: GitBranch },
@@ -408,17 +411,19 @@ function OverviewSection({ payload, index, access, unlocked, onUnlock, setSectio
       ) : (
         <>
           {codes.length > 0 && (
-            <section className={cx('reader-unlock-card', remainingCodes === 0 && 'done')}>
+            <section className={cx('reader-unlock-card', allUnlocked && 'done')}>
               <span className="reader-unlock-orb">
-                {remainingCodes > 0 ? <LockKeyhole size={22} /> : <CheckCircle2 size={22} />}
+                {allUnlocked ? <CheckCircle2 size={22} /> : <LockKeyhole size={22} />}
               </span>
               <div className="reader-unlock-copy">
                 <span className="section-kicker">Lecture progressive</span>
-                <h3>{remainingCodes > 0 ? 'Des contenus restent verrouillés' : 'Tout le contenu est déverrouillé'}</h3>
+                <h3>{allUnlocked ? 'Tout le contenu est déverrouillé' : 'Des contenus restent verrouillés'}</h3>
                 <p>
-                  {remainingCodes > 0
+                  {!allUnlocked
                     ? 'Entrez les codes fournis par l’auteur pour révéler les scènes, les personnages et les secrets au fil de votre lecture.'
-                    : 'Vous avez trouvé tous les codes. Bonne lecture !'}
+                    : remainingCodes === 0
+                      ? 'Vous avez trouvé tous les codes. Bonne lecture !'
+                      : 'Tous les contenus sont visibles grâce aux codes que vous avez trouvés.'}
                 </p>
                 <div className="reader-progress-row">
                   <div className="reader-progress" role="progressbar" aria-valuemin={0} aria-valuemax={codes.length} aria-valuenow={foundCodes} aria-label="Codes trouvés">
@@ -429,7 +434,7 @@ function OverviewSection({ payload, index, access, unlocked, onUnlock, setSectio
                   </small>
                 </div>
               </div>
-              {remainingCodes > 0 && (
+              {!allUnlocked && (
                 <button type="button" className="btn btn-primary" onClick={onUnlock}>
                   <KeyRound size={15} /> Entrer un code
                 </button>
@@ -1487,7 +1492,7 @@ function UnlockDialog({
       setError('Ce code est déjà activé.');
       return;
     }
-    const labels = describeUnlockedTargets(payload, code.id);
+    const labels = describeUnlockedTargets(payload, code.id, unlocked);
     onUnlock(code.id);
     setError('');
     setValue('');
@@ -1578,18 +1583,28 @@ function UnlockDialog({
           </span>
           <div>
             <strong>
-              {success.labels.length > 1 ? `${success.labels.length} contenus débloqués !` : 'Contenu débloqué !'}
+              {success.labels.length === 0
+                ? 'Code activé'
+                : success.labels.length > 1
+                  ? `${success.labels.length} contenus débloqués !`
+                  : 'Contenu débloqué !'}
             </strong>
-            <ul>
-              {success.labels.map((label, index) => (
-                <li key={index}>{label}</li>
-              ))}
-            </ul>
-            <p>
-              {success.labels.length > 1
-                ? 'Ils sont maintenant visibles dans la lecture.'
-                : 'Il est maintenant visible dans la lecture.'}
-            </p>
+            {success.labels.length > 0 ? (
+              <>
+                <ul>
+                  {success.labels.map((label, index) => (
+                    <li key={index}>{label}</li>
+                  ))}
+                </ul>
+                <p>
+                  {success.labels.length > 1
+                    ? 'Ils sont maintenant visibles dans la lecture.'
+                    : 'Il est maintenant visible dans la lecture.'}
+                </p>
+              </>
+            ) : (
+              <p>Aucun contenu supplémentaire n’est débloqué pour l’instant.</p>
+            )}
           </div>
         </div>
       )}
@@ -1704,6 +1719,8 @@ export default function ReaderApp({
   const openUnlock = useCallback(() => setUnlockOpen(true), []);
 
   const remainingCodes = payload ? payload.codes.filter((code) => !unlocked.has(code.id)).length : 0;
+  const allUnlocked = payload ? !hasLockedTargets(payload.locks, access) : false;
+  const codesComplete = remainingCodes === 0 || allUnlocked;
 
   const tabCount = (id: ReaderCategory): number | null => {
     if (!counts) return null;
@@ -1739,11 +1756,11 @@ export default function ReaderApp({
             {payload && payload.codes.length > 0 && (
               <button
                 type="button"
-                className={cx('reader-unlock-btn', remainingCodes === 0 && 'done')}
+                className={cx('reader-unlock-btn', codesComplete && 'done')}
                 onClick={openUnlock}
               >
-                {remainingCodes === 0 ? <CheckCircle2 size={15} /> : <KeyRound size={15} />}
-                <span>{remainingCodes === 0 ? 'Codes' : 'Déverrouiller'}</span>
+                {codesComplete ? <CheckCircle2 size={15} /> : <KeyRound size={15} />}
+                <span>{codesComplete ? 'Codes' : 'Déverrouiller'}</span>
                 {remainingCodes > 0 && <span className="reader-unlock-badge">{remainingCodes}</span>}
               </button>
             )}

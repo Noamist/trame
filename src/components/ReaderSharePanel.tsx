@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen,
   CalendarDays,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   FileDown,
@@ -213,32 +214,157 @@ function buildLockGroups(project: Project, index: ProjectIndex): LockGroup[] {
   return groups;
 }
 
-function LockSelect({
-  value,
-  codes,
-  onChange,
+const EMPTY_LOCK_CODES: string[] = [];
+
+function codeName(code: ReaderCode): string {
+  return code.label.trim() || code.value.trim() || 'Code';
+}
+
+/** Résumé affiché sur le bouton d'une ligne : Visible, un code, ou « premier code +N ». */
+function lockSummary(selectedIds: string[], codes: ReaderCode[]): string {
+  const selected = codes.filter((code) => selectedIds.includes(code.id));
+  if (selected.length === 0) return 'Visible';
+  if (selected.length === 1) return codeName(selected[0]);
+  return `${codeName(selected[0])} +${selected.length - 1}`;
+}
+
+/**
+ * Une ligne verrouillable : son contenu, un bouton qui résume les codes
+ * associés, et une liste dépliante à cases à cocher pour en choisir plusieurs.
+ */
+function LockRow({
+  pickerKey,
+  rowClassName,
+  depth,
   label,
+  codes,
+  selected,
+  open,
+  onToggleOpen,
+  onClose,
+  onChange,
+  onCreateCode,
+  children,
 }: {
-  value: string;
-  codes: ReaderCode[];
-  onChange: (next: string) => void;
+  pickerKey: string;
+  rowClassName: string;
+  depth: 0 | 1 | 2;
   label: string;
+  codes: ReaderCode[];
+  selected: string[];
+  open: boolean;
+  onToggleOpen: () => void;
+  onClose: () => void;
+  onChange: (nextCodeIds: string[]) => void;
+  onCreateCode: () => void;
+  children: ReactNode;
 }) {
+  const panelId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const selectedCodes = codes.filter((code) => selected.includes(code.id));
+  const summary = lockSummary(selected, codes);
+
+  useEffect(() => {
+    if (!open) return;
+    panelRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
+
+  function toggleCode(codeId: string) {
+    onChange(selected.includes(codeId) ? selected.filter((id) => id !== codeId) : [...selected, codeId]);
+  }
+
   return (
-    <select
-      className={cx('rc-select', value && value !== '__new__' && 'locked')}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={label}
+    <div
+      className="rc-lock-item"
+      data-rc-picker={pickerKey}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+          triggerRef.current?.focus();
+        }
+      }}
     >
-      <option value="">Visible</option>
-      {codes.map((code) => (
-        <option key={code.id} value={code.id}>
-          {code.label.trim() || 'Code'} · {code.value.trim() || 'sans code'}
-        </option>
-      ))}
-      <option value="__new__">+ Nouveau code…</option>
-    </select>
+      <div className={rowClassName}>
+        {children}
+        <button
+          ref={triggerRef}
+          type="button"
+          className={cx('rc-lock-btn', selectedCodes.length > 0 && 'locked', open && 'open')}
+          onClick={onToggleOpen}
+          aria-label={`${label} : ${summary}`}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          title={selectedCodes.length > 1 ? selectedCodes.map(codeName).join(', ') : undefined}
+        >
+          <span className="rc-lock-btn-text">{summary}</span>
+          <ChevronDown size={13} className="rc-lock-btn-chevron" aria-hidden="true" />
+        </button>
+      </div>
+      {open && (
+        <div
+          ref={panelRef}
+          id={panelId}
+          className={cx('rc-picker-panel', `depth-${depth}`)}
+          role="group"
+          aria-label={`Codes pour : ${label}`}
+        >
+          <div className="rc-picker-head">
+            <span>Débloqué par</span>
+            <small>
+              {selectedCodes.length === 0
+                ? 'Visible'
+                : selectedCodes.length === 1
+                  ? '1 code'
+                  : `${selectedCodes.length} codes · un seul suffit`}
+            </small>
+          </div>
+          {codes.length === 0 ? (
+            <p className="rc-picker-empty">Aucun code pour l’instant. Créez-en un pour verrouiller ce contenu.</p>
+          ) : (
+            <div ref={listRef} className="rc-picker-list">
+              {codes.map((code) => {
+                const checked = selected.includes(code.id);
+                return (
+                  <label key={code.id} className={cx('rc-picker-option', checked && 'checked')}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleCode(code.id)} />
+                    <span className="rc-picker-option-text">
+                      <strong>{code.label.trim() || 'Code'}</strong>
+                      <small>{code.value.trim() || 'sans code'}</small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+          <div className="rc-picker-foot">
+            {selected.length > 0 ? (
+              <button type="button" className="rc-picker-link" onClick={() => onChange([])}>
+                Tout décocher
+              </button>
+            ) : (
+              <span className="rc-picker-foot-note">Aucun code : visible</span>
+            )}
+            <button
+              type="button"
+              className="rc-picker-link primary"
+              onClick={() => {
+                onCreateCode();
+                window.setTimeout(() => {
+                  const list = listRef.current;
+                  if (list) list.scrollTop = list.scrollHeight;
+                }, 0);
+              }}
+            >
+              <Plus size={12} /> Nouveau code…
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -257,6 +383,18 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
   const [initial] = useState<ReaderShareConfig>(() => loadReaderShareConfig(project));
   const [codes, setCodes] = useState<ReaderCode[]>(initial.codes);
   const [locks, setLocks] = useState<ReaderLock[]>(initial.locks);
+  const [openPicker, setOpenPicker] = useState<string | null>(null);
+
+  // Ferme la liste de codes ouverte quand on clique ailleurs (autre ligne, code, bouton…).
+  useEffect(() => {
+    if (!openPicker) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const holder = event.target instanceof Element ? event.target.closest('[data-rc-picker]') : null;
+      if (!holder || holder.getAttribute('data-rc-picker') !== openPicker) setOpenPicker(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [openPicker]);
 
   const embeddedSize = useMemo(() => embeddedImageSize(project), [project]);
   // Deux moyens de partage : le lien (images allégées) ou le fichier (images d’origine).
@@ -296,15 +434,29 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
     };
   }, [fileMode, project, codes, locks]);
 
-  const lockByTarget = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const lock of locks) map.set(targetKey(lock.target), lock.codeId);
+  // Codes associés à chaque contenu (plusieurs entrées de verrou pour une même cible).
+  const lockCodesByTarget = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const lock of locks) {
+      const key = targetKey(lock.target);
+      const codeIds = map.get(key);
+      if (codeIds) {
+        if (!codeIds.includes(lock.codeId)) codeIds.push(lock.codeId);
+      } else {
+        map.set(key, [lock.codeId]);
+      }
+    }
     return map;
   }, [locks]);
 
-  const lockCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const lock of locks) map.set(lock.codeId, (map.get(lock.codeId) ?? 0) + 1);
+  // Contenus verrouillés distincts par code (un contenu associé à plusieurs codes compte une fois pour chacun).
+  const targetsByCode = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const lock of locks) {
+      const set = map.get(lock.codeId) ?? new Set<string>();
+      set.add(targetKey(lock.target));
+      map.set(lock.codeId, set);
+    }
     return map;
   }, [locks]);
 
@@ -433,18 +585,38 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
     setLocks((previous) => previous.filter((lock) => lock.codeId !== id));
   }
 
-  function setTargetCode(target: ReaderTarget, nextCodeId: string) {
+  function togglePicker(key: string) {
+    setOpenPicker((current) => (current === key ? null : key));
+  }
+
+  function setTargetCodes(target: ReaderTarget, nextCodeIds: string[]) {
     const key = targetKey(target);
-    if (nextCodeId === '__new__') {
-      const code = makeCode();
-      setCodes((previous) => [...previous, code]);
-      setLocks((previous) => [...previous.filter((lock) => targetKey(lock.target) !== key), { target, codeId: code.id }]);
-      return;
-    }
+    const unique = [...new Set(nextCodeIds)];
     setLocks((previous) => {
       const rest = previous.filter((lock) => targetKey(lock.target) !== key);
-      return nextCodeId ? [...rest, { target, codeId: nextCodeId }] : rest;
+      return [...rest, ...unique.map((codeId) => ({ target, codeId }))];
     });
+  }
+
+  function createCodeForTarget(target: ReaderTarget) {
+    const code = makeCode();
+    setCodes((previous) => [...previous, code]);
+    setTargetCodes(target, [...(lockCodesByTarget.get(targetKey(target)) ?? []), code.id]);
+  }
+
+  /** Associe ce code à tous les contenus déjà verrouillés : il devient un code majeur. */
+  function associateCodeEverywhere(code: ReaderCode) {
+    const targets = new Map<string, ReaderTarget>();
+    for (const lock of locks) targets.set(targetKey(lock.target), lock.target);
+    const covered = new Set(
+      locks.filter((lock) => lock.codeId === code.id).map((lock) => targetKey(lock.target)),
+    );
+    const missing = [...targets.entries()]
+      .filter(([key]) => !covered.has(key))
+      .map(([, target]) => target);
+    if (missing.length === 0) return;
+    setLocks((previous) => [...previous, ...missing.map((target) => ({ target, codeId: code.id }))]);
+    notify(`« ${codeName(code)} » est associé à ${plural(missing.length, 'contenu verrouillé', 'contenus verrouillés')}.`, 'success');
   }
 
   async function copyLink() {
@@ -485,8 +657,10 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
   }
 
   const linkLength = link.url.length;
-  const finalLockCount = finalConfig.locks.length;
+  // Un contenu associé à plusieurs codes reste un seul contenu verrouillé.
+  const finalLockCount = new Set(finalConfig.locks.map((lock) => targetKey(lock.target))).size;
   const finalCodeCount = finalConfig.codes.length;
+  const lockedTargetCount = lockCodesByTarget.size;
 
   return (
     <div className="share-panel">
@@ -503,8 +677,9 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
               </button>
             </div>
             <p className="rc-side-help">
-              Un code révèle tous les contenus qui lui sont associés. Donnez-les à vos lecteurs au moment opportun pour
-              éviter les spoilers.
+              Cochez un ou plusieurs codes sur chaque contenu : le premier code trouvé par le lecteur suffit à le révéler.
+              Un même code coché sur beaucoup de contenus, ou « Tout associer », devient un code majeur. Donnez les codes
+              à vos lecteurs au moment opportun pour éviter les spoilers.
             </p>
 
             {codes.length === 0 ? (
@@ -514,16 +689,17 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
                 </span>
                 <strong>Aucun code pour l’instant</strong>
                 <p>
-                  Tout le projet sera visible. Créez un code, puis choisissez à droite les sections, cartes ou champs à
-                  verrouiller.
+                  Tout le projet sera visible. Créez un ou plusieurs codes, puis cochez-les à droite sur les sections,
+                  cartes ou champs à verrouiller.
                 </p>
               </div>
             ) : (
               <ul className="rc-codes">
                 {codes.map((code, position) => {
-                  const count = lockCounts.get(code.id) ?? 0;
+                  const count = targetsByCode.get(code.id)?.size ?? 0;
                   const duplicate = codeIssues.duplicates.has(code.id);
                   const empty = codeIssues.empties.has(code.id);
+                  const canAssociate = !duplicate && !empty && lockedTargetCount > count;
                   return (
                     <li key={code.id} className={cx('rc-code', (duplicate || empty) && 'has-issue')}>
                       <div className="rc-code-top">
@@ -578,6 +754,16 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
                           <span className="rc-code-count">
                             {count} contenu{count > 1 ? 's' : ''} verrouillé{count > 1 ? 's' : ''}
                           </span>
+                        )}
+                        {canAssociate && (
+                          <button
+                            type="button"
+                            className="rc-picker-link"
+                            onClick={() => associateCodeEverywhere(code)}
+                            title="Associer ce code à tous les contenus déjà verrouillés : il les débloquera tous."
+                          >
+                            Tout associer
+                          </button>
                         )}
                       </div>
                     </li>
@@ -736,15 +922,28 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
           </header>
           <div className="rc-scroll">
             <p className="rc-hint">
-              Chaque ligne est soit <strong>visible</strong>, soit associée à un code. Les champs sensibles (secret,
-              résumé, description…) se verrouillent séparément de leur carte.
+              Chaque ligne est soit <strong>visible</strong>, soit associée à un ou plusieurs codes : un contenu associé à
+              plusieurs codes s’ouvre dès que le lecteur en trouve un. Les champs sensibles (secret, résumé,
+              description…) se verrouillent séparément de leur carte.
             </p>
             {groups.map((group) => {
               const Icon = group.icon;
               const groupTarget: ReaderTarget = { type: 'category', category: group.id };
               return (
                 <div key={group.id} className="rc-group">
-                  <div className="rc-cat-row">
+                  <LockRow
+                    pickerKey={targetKey(groupTarget)}
+                    rowClassName="rc-cat-row"
+                    depth={0}
+                    label={`Accès à la section ${group.label}`}
+                    codes={codes}
+                    selected={lockCodesByTarget.get(targetKey(groupTarget)) ?? EMPTY_LOCK_CODES}
+                    open={openPicker === targetKey(groupTarget)}
+                    onToggleOpen={() => togglePicker(targetKey(groupTarget))}
+                    onClose={() => setOpenPicker(null)}
+                    onChange={(next) => setTargetCodes(groupTarget, next)}
+                    onCreateCode={() => createCodeForTarget(groupTarget)}
+                  >
                     <span
                       className="rc-cat-icon"
                       style={{ color: group.accent, background: `${group.accent}1c` }}
@@ -758,26 +957,27 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
                         {group.meta} · toute la section
                       </small>
                     </div>
-                    <LockSelect
-                      value={lockByTarget.get(targetKey(groupTarget)) ?? ''}
-                      codes={codes}
-                      onChange={(next) => setTargetCode(groupTarget, next)}
-                      label={`Accès à la section ${group.label}`}
-                    />
-                  </div>
+                  </LockRow>
 
                   {group.fields.map((field) => (
-                    <div key={targetKey(field.target)} className="rc-row depth-1">
+                    <LockRow
+                      key={targetKey(field.target)}
+                      pickerKey={targetKey(field.target)}
+                      rowClassName="rc-row depth-1"
+                      depth={1}
+                      label={`Accès au champ ${field.label} du projet`}
+                      codes={codes}
+                      selected={lockCodesByTarget.get(targetKey(field.target)) ?? EMPTY_LOCK_CODES}
+                      open={openPicker === targetKey(field.target)}
+                      onToggleOpen={() => togglePicker(targetKey(field.target))}
+                      onClose={() => setOpenPicker(null)}
+                      onChange={(next) => setTargetCodes(field.target, next)}
+                      onCreateCode={() => createCodeForTarget(field.target)}
+                    >
                       <div className="rc-row-main">
                         <strong>{field.label}</strong>
                       </div>
-                      <LockSelect
-                        value={lockByTarget.get(targetKey(field.target)) ?? ''}
-                        codes={codes}
-                        onChange={(next) => setTargetCode(field.target, next)}
-                        label={`Accès au champ ${field.label} du projet`}
-                      />
-                    </div>
+                    </LockRow>
                   ))}
 
                   {group.cards.length === 0 && group.fields.length === 0 && (
@@ -786,32 +986,45 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
 
                   {group.cards.map((card) => (
                     <Fragment key={card.key}>
-                      <div className="rc-row depth-1">
+                      <LockRow
+                        pickerKey={card.key}
+                        rowClassName="rc-row depth-1"
+                        depth={1}
+                        label={`Accès à ${card.label}`}
+                        codes={codes}
+                        selected={lockCodesByTarget.get(card.key) ?? EMPTY_LOCK_CODES}
+                        open={openPicker === card.key}
+                        onToggleOpen={() => togglePicker(card.key)}
+                        onClose={() => setOpenPicker(null)}
+                        onChange={(next) => setTargetCodes(card.target, next)}
+                        onCreateCode={() => createCodeForTarget(card.target)}
+                      >
                         <span className="rc-row-dot" style={{ background: card.accent }} aria-hidden="true" />
                         <div className="rc-row-main">
                           <strong>{card.label}</strong>
                           <small>{card.meta}</small>
                         </div>
-                        <LockSelect
-                          value={lockByTarget.get(card.key) ?? ''}
-                          codes={codes}
-                          onChange={(next) => setTargetCode(card.target, next)}
-                          label={`Accès à ${card.label}`}
-                        />
-                      </div>
+                      </LockRow>
                       {card.fields.map((field) => (
-                        <div key={targetKey(field.target)} className="rc-row depth-2">
+                        <LockRow
+                          key={targetKey(field.target)}
+                          pickerKey={targetKey(field.target)}
+                          rowClassName="rc-row depth-2"
+                          depth={2}
+                          label={`Accès au champ ${field.label} de ${card.label}`}
+                          codes={codes}
+                          selected={lockCodesByTarget.get(targetKey(field.target)) ?? EMPTY_LOCK_CODES}
+                          open={openPicker === targetKey(field.target)}
+                          onToggleOpen={() => togglePicker(targetKey(field.target))}
+                          onClose={() => setOpenPicker(null)}
+                          onChange={(next) => setTargetCodes(field.target, next)}
+                          onCreateCode={() => createCodeForTarget(field.target)}
+                        >
                           <div className="rc-row-main">
                             <strong>{field.label}</strong>
                             <small>champ de « {card.label} »</small>
                           </div>
-                          <LockSelect
-                            value={lockByTarget.get(targetKey(field.target)) ?? ''}
-                            codes={codes}
-                            onChange={(next) => setTargetCode(field.target, next)}
-                            label={`Accès au champ ${field.label} de ${card.label}`}
-                          />
-                        </div>
+                        </LockRow>
                       ))}
                     </Fragment>
                   ))}

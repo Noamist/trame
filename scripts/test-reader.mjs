@@ -21,6 +21,7 @@ import {
   finalizeReaderConfig,
   fingerprintToken,
   generateReaderCode,
+  hasLockedTargets,
   indexProject,
   isReaderFilePayload,
   normalizeReaderCode,
@@ -259,7 +260,8 @@ test('nettoyage de la configuration : doublons, cibles et codes inconnus', () =>
     ],
     locks: [
       { target: { type: 'card', kind: 'character', id: 'p2' }, codeId: 'b' }, // doublon → remappé vers a
-      { target: { type: 'card', kind: 'character', id: 'p2' }, codeId: 'd' }, // cible déjà verrouillée
+      { target: { type: 'card', kind: 'character', id: 'p2' }, codeId: 'd' }, // même contenu, autre code : conservé
+      { target: { type: 'card', kind: 'character', id: 'p2' }, codeId: 'a' }, // même contenu + même code : écarté
       { target: { type: 'card', kind: 'character', id: 'inconnu' }, codeId: 'a' },
       { target: { type: 'field', kind: 'character', id: 'p1', field: 'inexistant' }, codeId: 'd' },
       { target: { type: 'category', category: 'notes' }, codeId: 'zzz' },
@@ -270,10 +272,12 @@ test('nettoyage de la configuration : doublons, cibles et codes inconnus', () =>
   assert.equal(clean.codes.length, 2);
   assert.deepEqual(clean.codes[0], { id: 'a', value: 'PHARE-1', label: 'Premier' });
   assert.deepEqual(clean.codes[1], { id: 'd', value: 'SECRET', label: '' });
-  assert.equal(clean.locks.length, 2);
+  assert.equal(clean.locks.length, 3);
   assert.equal(clean.locks[0].codeId, 'a'); // le doublon b pointe vers a
   assert.equal(clean.locks[1].codeId, 'd');
-  assert.deepEqual(clean.locks[1].target, { type: 'card', kind: 'scene', id: 'c1' });
+  assert.deepEqual(clean.locks[1].target, { type: 'card', kind: 'character', id: 'p2' });
+  assert.equal(clean.locks[2].codeId, 'd');
+  assert.deepEqual(clean.locks[2].target, { type: 'card', kind: 'scene', id: 'c1' });
 
   // Sans verrou associé, un code disparaît de la configuration finale.
   const final = finalizeReaderConfig(project, {
@@ -292,7 +296,7 @@ test('le lien de lecture fait un aller-retour fidèle (compressé)', async () =>
   const config = makeConfig();
   const payload = createReaderPayload(project, config);
   assert.equal(payload.format, READER_FORMAT);
-  assert.equal(payload.version, 1);
+  assert.equal(payload.version, 2);
   assert.equal(payload.codes.length, 2);
   assert.equal(payload.locks.length, 5);
 
@@ -311,7 +315,7 @@ test('le lien de lecture fait un aller-retour fidèle (compressé)', async () =>
   assert.deepEqual(decoded.project, project);
   assert.deepEqual(decoded.codes, payload.codes);
   assert.deepEqual(decoded.locks, payload.locks);
-  assert.equal(decoded.version, 1);
+  assert.equal(decoded.version, 2);
 });
 
 test('un jeton non compressé reste lisible et les liens abîmés sont refusés', async () => {
@@ -410,6 +414,101 @@ test('verrouillage par catégorie, carte et champ, puis déverrouillage progress
   assert.equal(fieldOnly.isCardLocked('character', 'p1'), false);
   assert.equal(fieldOnly.isFieldLocked('character', 'p1', 'secret'), true);
   assert.equal(fieldOnly.isFieldLocked('character', 'p1', 'arc'), false);
+});
+
+test('plusieurs codes pour un même contenu : le premier code trouvé suffit', async () => {
+  const project = makeProject();
+  const payload = createReaderPayload(project, {
+    codes: [
+      { id: 'k1', value: 'PHARE-1927', label: 'Acte I' },
+      { id: 'k2', value: 'SECRET-ELISE', label: 'Majeur' },
+      { id: 'k3', value: 'BONUS', label: 'Bonus' },
+    ],
+    locks: [
+      // Scène 01 : k1 ou k2.
+      { target: { type: 'card', kind: 'scene', id: 'c1' }, codeId: 'k1' },
+      { target: { type: 'card', kind: 'scene', id: 'c1' }, codeId: 'k2' },
+      // Secret d'Élise : k1, k2 ou k3.
+      { target: { type: 'field', kind: 'character', id: 'p1', field: 'secret' }, codeId: 'k1' },
+      { target: { type: 'field', kind: 'character', id: 'p1', field: 'secret' }, codeId: 'k2' },
+      { target: { type: 'field', kind: 'character', id: 'p1', field: 'secret' }, codeId: 'k3' },
+      // Synopsis : k3 seulement.
+      { target: { type: 'field', kind: 'project', id: 'project', field: 'synopsis' }, codeId: 'k3' },
+    ],
+  });
+  assert.equal(payload.version, 2);
+  assert.equal(payload.locks.length, 6);
+
+  // Le lien conserve les verrous multiples à l'identique.
+  const decoded = await decodeReaderPayload(await encodeReaderPayload(payload));
+  assert.deepEqual(decoded.codes, payload.codes);
+  assert.deepEqual(decoded.locks, payload.locks);
+
+  const before = createReaderAccess(payload.locks, []);
+  assert.equal(before.isCardLocked('scene', 'c1'), true);
+  assert.equal(before.isFieldLocked('character', 'p1', 'secret'), true);
+  assert.equal(before.isFieldLocked('project', 'project', 'synopsis'), true);
+  assert.equal(hasLockedTargets(payload.locks, before), true);
+  assert.deepEqual(describeUnlockedTargets(payload, 'k1'), ['Scène 01 · L’arrivée', 'Élise Varenne · Secret']);
+
+  // k1 ouvre la scène et le secret, pas le synopsis.
+  const afterK1 = createReaderAccess(payload.locks, ['k1']);
+  assert.equal(afterK1.isCardLocked('scene', 'c1'), false);
+  assert.equal(afterK1.isFieldLocked('character', 'p1', 'secret'), false);
+  assert.equal(afterK1.isFieldLocked('project', 'project', 'synopsis'), true);
+  assert.equal(hasLockedTargets(payload.locks, afterK1), true);
+
+  // k2 (code majeur) ouvre les mêmes contenus que k1 ; k3 ouvre le secret et le synopsis.
+  const afterK2 = createReaderAccess(payload.locks, ['k2']);
+  assert.equal(afterK2.isCardLocked('scene', 'c1'), false);
+  assert.equal(afterK2.isFieldLocked('character', 'p1', 'secret'), false);
+  assert.equal(afterK2.isFieldLocked('project', 'project', 'synopsis'), true);
+  const afterK3 = createReaderAccess(payload.locks, ['k3']);
+  assert.equal(afterK3.isCardLocked('scene', 'c1'), true);
+  assert.equal(afterK3.isFieldLocked('character', 'p1', 'secret'), false);
+  assert.equal(afterK3.isFieldLocked('project', 'project', 'synopsis'), false);
+  assert.deepEqual(describeUnlockedTargets(payload, 'k3'), ['Élise Varenne · Secret', 'Synopsis du projet']);
+
+  // Un contenu déjà révélé par un autre code n'est plus annoncé comme nouveau.
+  assert.deepEqual(describeUnlockedTargets(payload, 'k2', ['k1']), []);
+
+  // k1 + k3 ouvrent tous les contenus : k2 n'est pas trouvé, mais plus rien n'est verrouillé.
+  const withoutK2 = createReaderAccess(payload.locks, ['k1', 'k3']);
+  assert.equal(hasLockedTargets(payload.locks, withoutK2), false);
+  const all = createReaderAccess(payload.locks, ['k1', 'k2', 'k3']);
+  assert.equal(hasLockedTargets(payload.locks, all), false);
+
+  // Un verrou parent encore fermé n'est pas annoncé comme débloqué par le code d'un enfant.
+  const nested = createReaderPayload(project, {
+    codes: [
+      { id: 'parent', value: 'PARENT', label: 'Section' },
+      { id: 'enfant', value: 'ENFANT', label: 'Fiche' },
+    ],
+    locks: [
+      { target: { type: 'category', category: 'characters' }, codeId: 'parent' },
+      { target: { type: 'card', kind: 'character', id: 'p1' }, codeId: 'enfant' },
+      { target: { type: 'card', kind: 'character', id: 'p1' }, codeId: 'parent' },
+    ],
+  });
+  assert.deepEqual(describeUnlockedTargets(nested, 'enfant'), []);
+  const nestedParent = createReaderAccess(nested.locks, ['parent']);
+  assert.equal(nestedParent.isCardLocked('character', 'p1'), false);
+  const nestedChild = createReaderAccess(nested.locks, ['enfant']);
+  assert.equal(nestedChild.isCardLocked('character', 'p1'), true);
+  assert.deepEqual(describeUnlockedTargets(nested, 'parent'), ['Les personnages', 'Personnage · Élise Varenne']);
+
+  // Un ancien colis (version 1, un seul code par contenu) reste lisible.
+  const legacy = parseReaderPayload({
+    format: READER_FORMAT,
+    version: 1,
+    project,
+    codes: [{ id: 'k1', value: 'PHARE-1927', label: 'Acte I' }],
+    locks: [{ target: { type: 'category', category: 'story' }, codeId: 'k1' }],
+  });
+  assert.equal(legacy.version, 1);
+  assert.equal(legacy.locks.length, 1);
+  assert.equal(hasLockedTargets(legacy.locks, createReaderAccess(legacy.locks, [])), true);
+  assert.equal(hasLockedTargets(legacy.locks, createReaderAccess(legacy.locks, ['k1'])), false);
 });
 
 test('description lisible des contenus débloqués et empreinte du lien', () => {
