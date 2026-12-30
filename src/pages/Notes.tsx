@@ -10,6 +10,7 @@ import {
   Search,
   Share2,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react';
 import type { Note, NoteCategory, NoteColor } from '../types';
@@ -19,6 +20,7 @@ import {
   NOTE_COLOR_ORDER,
 } from '../lib/constants';
 import { useApp } from '../store';
+import { SectionImportModal } from '../components/SectionImportModal';
 import {
   countWords,
   cx,
@@ -298,6 +300,7 @@ export function NotesPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<NoteCategory | 'all'>('all');
   const [noteModal, setNoteModal] = useState<{ note: Note | null } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (pendingCreate === 'note' && activeProject) {
@@ -440,6 +443,14 @@ export function NotesPage() {
           <p>Rassemblez vos recherches, vos intuitions et les phrases qui ne doivent pas s’échapper.</p>
         </div>
         <div className="page-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setImportOpen(true)}
+            title="Importer des éléments depuis un export Trame"
+          >
+            <Upload size={16} /> Importer
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => setNoteModal({ note: null })}>
             <Plus size={17} /> Nouvelle note
           </button>
@@ -571,6 +582,8 @@ export function NotesPage() {
       )}
 
       {noteModal && <NoteModal note={noteModal.note} onClose={() => setNoteModal(null)} />}
+
+      {importOpen && <SectionImportModal initialKind="notes" onClose={() => setImportOpen(false)} />}
     </div>
   );
 }

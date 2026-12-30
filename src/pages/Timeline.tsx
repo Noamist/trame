@@ -13,9 +13,11 @@ import {
   Search,
   Share2,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { EventType, StoryEvent } from '../types';
 import { EVENT_TYPES } from '../lib/constants';
+import { SectionImportModal } from '../components/SectionImportModal';
 import { useApp } from '../store';
 import {
   clamp,
@@ -372,6 +374,7 @@ export function TimelinePage() {
   const [search, setSearch] = useState('');
   const [eventModal, setEventModal] = useState<{ event: StoryEvent | null } | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (pendingCreate === 'event' && activeProject) {
@@ -453,6 +456,14 @@ export function TimelinePage() {
               ]}
             />
           )}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setImportOpen(true)}
+            title="Importer des éléments depuis un export Trame"
+          >
+            <Upload size={16} /> Importer
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => setEventModal({ event: null })}>
             <Plus size={17} /> Nouvel événement
           </button>
@@ -808,6 +819,8 @@ export function TimelinePage() {
       )}
 
       {eventModal && <EventModal event={eventModal.event} onClose={() => setEventModal(null)} />}
+
+      {importOpen && <SectionImportModal initialKind="timeline" onClose={() => setImportOpen(false)} />}
     </div>
   );
 }

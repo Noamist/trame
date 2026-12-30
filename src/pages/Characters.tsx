@@ -37,7 +37,7 @@ import {
   STRENGTH_LABELS,
 } from '../lib/constants';
 import { useApp } from '../store';
-import { CardImportModal } from '../components/CardImportModal';
+import { SectionImportModal } from '../components/SectionImportModal';
 import {
   autoLayoutPositions,
   clamp,
@@ -1001,8 +1001,13 @@ export function CharactersPage() {
               ]}
             />
           )}
-          <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
-            <Upload size={16} /> Importer des fiches
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setCardImportOpen(true)}
+            title="Importer des éléments depuis un export Trame"
+          >
+            <Upload size={16} /> Importer
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => openRelation()}>
             <Link2 size={16} /> Nouveau lien
@@ -1025,7 +1030,7 @@ export function CharactersPage() {
                   <Plus size={16} /> Créer mon premier personnage
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
-                  <Upload size={16} /> Importer des fiches
+                  <Upload size={16} /> Importer
                 </button>
               </>
             }
@@ -1632,7 +1637,7 @@ export function CharactersPage() {
       )}
 
       {cardImportOpen && (
-        <CardImportModal
+        <SectionImportModal
           initialKind="characters"
           onClose={() => setCardImportOpen(false)}
           onImported={(result) => {

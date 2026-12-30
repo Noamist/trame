@@ -36,13 +36,14 @@ import {
   slugify,
   uid,
 } from './utils.ts';
+import { EXPORT_SECTION_ORDER, type ExportSection } from './exportSections.ts';
 
 /* -------------------------------------------------------------------------- */
 /* Versions et formats                                                        */
 /* -------------------------------------------------------------------------- */
 
 /** Version du logiciel, inscrite dans chaque export. */
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 
 /**
  * Version du format de données.
@@ -61,6 +62,13 @@ export const STORAGE_KEY = 'trame.workspace.v1';
 
 export const EXPORT_FORMAT = 'trame-project';
 
+/** Noms des éléments référencés par les liens, pour un export partiel. */
+export interface ExportRefs {
+  characters: Record<string, string>;
+  places: Record<string, string>;
+  chapters: Record<string, string>;
+}
+
 export interface ExportEnvelope {
   format: typeof EXPORT_FORMAT;
   /** Version du format de données (SCHEMA_VERSION au moment de l'export). */
@@ -68,6 +76,10 @@ export interface ExportEnvelope {
   /** Version du logiciel qui a produit l'export. */
   appVersion: string;
   exportedAt: string;
+  /** Absent pour un export complet ; liste des éléments d'un export partiel. */
+  sections?: ExportSection[];
+  /** Noms des personnages, lieux et scènes cités par les liens (export partiel). */
+  refs?: ExportRefs;
   project: Project;
 }
 
@@ -554,6 +566,52 @@ export function createExportPayload(project: Project): ExportEnvelope {
     appVersion: APP_VERSION,
     exportedAt: new Date().toISOString(),
     project: { ...project, schemaVersion: SCHEMA_VERSION },
+  };
+}
+
+/**
+ * Construit un export partiel : seuls les éléments cochés sont repris, avec
+ * leurs liens bruts et les noms de référence (`refs`) pour les rattacher à
+ * l'import. Si toutes les sections sont cochées, l'export est complet.
+ */
+export function createPartialExportPayload(project: Project, sections: ExportSection[]): ExportEnvelope {
+  const wanted = new Set(
+    sections.filter((section): section is ExportSection =>
+      (EXPORT_SECTION_ORDER as readonly string[]).includes(section),
+    ),
+  );
+  const ordered = EXPORT_SECTION_ORDER.filter((section) => wanted.has(section));
+  if (ordered.length === 0) throw new Error('Choisissez au moins un élément à exporter.');
+  if (ordered.length === EXPORT_SECTION_ORDER.length) return createExportPayload(project);
+
+  const include = new Set(ordered);
+  const partial: Project = {
+    ...project,
+    schemaVersion: SCHEMA_VERSION,
+    acts: include.has('story') ? project.acts : [],
+    chapters: include.has('story') ? project.chapters : [],
+    characters: include.has('characters') ? project.characters : [],
+    relations: [],
+    graph: {},
+    places: include.has('places') ? project.places : [],
+    maps: [],
+    placeLinks: [],
+    events: include.has('timeline') ? project.events : [],
+    notes: include.has('notes') ? project.notes : [],
+  };
+  const refs: ExportRefs = {
+    characters: Object.fromEntries(project.characters.map((character) => [character.id, character.name])),
+    places: Object.fromEntries(project.places.map((place) => [place.id, place.name])),
+    chapters: Object.fromEntries(project.chapters.map((chapter) => [chapter.id, chapter.title])),
+  };
+  return {
+    format: EXPORT_FORMAT,
+    version: SCHEMA_VERSION,
+    appVersion: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    sections: ordered,
+    refs,
+    project: partial,
   };
 }
 

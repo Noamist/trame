@@ -52,7 +52,7 @@ import {
   STATUSES,
 } from '../lib/constants';
 import { useApp } from '../store';
-import { CardImportModal } from '../components/CardImportModal';
+import { SectionImportModal } from '../components/SectionImportModal';
 import {
   clamp,
   cx,
@@ -1501,8 +1501,13 @@ export function PlacesPage() {
               ]}
             />
           )}
-          <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
-            <Upload size={16} /> Importer des fiches
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setCardImportOpen(true)}
+            title="Importer des éléments depuis un export Trame"
+          >
+            <Upload size={16} /> Importer
           </button>
           <button type="button" className="btn btn-primary" onClick={() => setPlaceModal({ place: null })}>
             <Plus size={17} /> Nouveau lieu
@@ -1522,7 +1527,7 @@ export function PlacesPage() {
                   <Plus size={16} /> Créer mon premier lieu
                 </button>
                 <button type="button" className="btn btn-ghost" onClick={() => setCardImportOpen(true)}>
-                  <Upload size={16} /> Importer des fiches
+                  <Upload size={16} /> Importer
                 </button>
               </>
             }
@@ -2117,7 +2122,7 @@ export function PlacesPage() {
       )}
 
       {cardImportOpen && (
-        <CardImportModal
+        <SectionImportModal
           initialKind="places"
           mapId={activeMap.id}
           onClose={() => setCardImportOpen(false)}

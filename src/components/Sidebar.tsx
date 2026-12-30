@@ -18,6 +18,7 @@ import type { Page, Project } from '../types';
 import { useApp } from '../store';
 import { cx, getProgress } from '../lib/utils';
 import { BookCover } from './BookCover';
+import { ExportModal } from './ExportModal';
 import { ProjectModal } from './ProjectModal';
 
 const NAV_ITEMS: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
@@ -58,12 +59,12 @@ export function Sidebar() {
     sidebarOpen,
     setSidebarOpen,
     connectProject,
-    exportActiveProject,
     importProjectFile,
     openShare,
     notify,
   } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [projectModal, setProjectModal] = useState<{ mode: 'create' | 'edit'; project?: Project } | null>(null);
   const switcherRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -260,7 +261,12 @@ export function Sidebar() {
             <button type="button" onClick={() => openShare()} disabled={!activeProject} title="Partager le projet">
               <Share2 size={15} /> Partager
             </button>
-            <button type="button" onClick={exportActiveProject} disabled={!activeProject} title="Exporter le projet en JSON">
+            <button
+              type="button"
+              onClick={() => setExportOpen(true)}
+              disabled={!activeProject}
+              title="Exporter le projet ou une partie en JSON"
+            >
               <Download size={15} /> Exporter
             </button>
             <button type="button" onClick={() => fileRef.current?.click()} title="Importer un projet ou un fichier de lecture Trame">
@@ -294,6 +300,8 @@ export function Sidebar() {
           onClose={() => setProjectModal(null)}
         />
       )}
+
+      {exportOpen && activeProject && <ExportModal onClose={() => setExportOpen(false)} />}
     </>
   );
 }

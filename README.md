@@ -27,7 +27,8 @@ Les deux adresses servent le même build. Elles restent stables à chaque mise �
   - **Images** : les images importées (couvertures, scènes, personnages, lieux, événements) sont incluses dans le lien et dans le fichier de lecture par défaut et s’affichent dans toutes les sections du lecteur, y compris sur les épingles des cartes. Pour raccourcir le lien, elles sont recopiées en WebP à la taille utile dans le lecteur (avatars 192 px, fiches 560 à 640 px au plus), puis réduites progressivement tant que le lien dépasse environ 60 000 caractères (sous la limite de 65 536 d’une messagerie courante) ; le projet d’origine n’est pas modifié et le panneau indique la taille gagnée. Dans le fichier de lecture, elles sont conservées telles quelles, sans recompression. Une image absente ou qui ne se charge pas laisse place à l’illustration de remplacement (dessin, couverture dessinée ou initiales). La case « Inclure les images importées » permet de retirer entièrement les images importées pour obtenir un lien encore plus court. Les images distantes ou relatives (comme celles de la démo) restent toujours incluses. Au-delà de 60 000 caractères, un avertissement signale un lien long ; au-delà de 2 millions, il prévient que les navigateurs ne peuvent plus l’ouvrir.
   - **Stockage** : la configuration des codes et verrous est enregistrée par projet dans `trame.reader-config.v1` ; les codes déverrouillés par le lecteur sont stockés par empreinte de lien dans `trame.reader.v1`. Cette configuration ne fait pas partie du format du projet : `SCHEMA_VERSION` reste inchangé.
   - **Sur téléphone** : le panneau de partage et le lecteur tiennent dans les écrans étroits (onglets sur une ligne, en-tête compact, actions de partage collantes en bas, liste dépliante des codes dégagée du pied, cibles tactiles agrandies). Le bouton « Déverrouiller » reste entier dès 320 px ; à l’horizontale, l’en-tête du partage se réduit et le compte rendu d’un code trouvé reste visible.
-- **Import de fiches seulement** : depuis les pages Personnages ou Lieux, le bouton « Importer des fiches » lit un export Trame (`.json`, toutes versions) et ne reprend que les fiches personnages et/ou lieux cochées, sans importer les scènes, événements, notes, cartes ni liens du fichier. Les fiches arrivent dans le projet actif avec leur image, leur description et leurs attributs ; les liens lieu → personnage sont réajustés vers les fiches du projet. Les fiches qui portent déjà le même nom sont ignorées. Les nouveaux lieux sont posés sur la carte active et les nouveaux personnages sur le graphe. Les fiches importées font partie du projet : elles sont enregistrées automatiquement et comprises dans l’export JSON global du projet.
+- **Export et import par éléments** : le bouton « Exporter » de la barre latérale ouvre une fenêtre où l’on coche ce que le fichier JSON doit contenir : Trame narrative (actes et scènes), Personnages, Lieux, Chronologie, Carnet de notes. Tout est coché par défaut : on obtient alors l’export complet classique (`trame-<projet>.json`), liens entre personnages, cartes des lieux et liens entre lieux compris. Si l’on décoche des éléments, le fichier `trame-<projet>-<éléments>.json` ne contient que ceux qui restent, avec leurs liens bruts et les noms des personnages, lieux et scènes cités (`refs`) ; le titre, le genre, le résumé et la couverture du projet sont toujours repris.
+- **Import symétrique** : les pages Trame narrative, Personnages, Lieux, Chronologie et Carnet de notes ont chacune un bouton « Importer ». Il lit un export Trame (`.json`, toutes versions, complet ou partiel) et propose les éléments présents dans le fichier, celui de la page étant coché par défaut ; on peut en cocher d’autres. Les éléments cochés sont ajoutés au projet actif, avec leurs images et attributs : les doublons de même nom (personnages, lieux) ou de même titre (scènes, événements, notes) sont ignorés ; les scènes retrouvent leur acte par son titre (un acte absent est ajouté), les liens vers les personnages, lieux et scènes sont rattachés par nom aux éléments du projet ou importés en même temps (un lien sans correspondance est retiré), les nouveaux lieux sont posés sur la carte active et les nouveaux personnages dans le graphe. Les éléments importés font partie du projet : ils sont enregistrés automatiquement et compris dans son export JSON. Le bouton « Importer » de la barre latérale continue d’ouvrir un fichier comme nouveau projet (ou un fichier de lecture seule). Les fichiers de lecture (`trame-reader`) sont refusés par l’import par éléments.
 - **Multi-projets** : création, modification, suppression, import et export JSON, sauvegarde automatique dans le stockage local du navigateur.
 - **Langues** : interface en français, traduction espagnole facultative (Weglot, voir plus bas).
 
@@ -47,6 +48,7 @@ Exemples garantis :
 - Un export **v1** (sans lieux) s’importe dans la version actuelle. Les lieux saisis à la main dans les scènes et les événements deviennent automatiquement des fiches lieux liées.
 - Un export **v2** (lieux avec position `x`/`y`, sans cartes) est migré sans perte : chaque lieu devient une épingle de la carte par défaut « Carte du récit », à sa position d’origine. C’était aussi le format des sauvegardes locales écrites par la version 1.3.0.
 - Un export **v3** (cartes multiples et liens entre lieux) se réimporte à l’identique (aller-retour fidèle).
+- Un export **partiel** est un export v3 dont l’en-tête ajoute `sections` (éléments cochés) et `refs` (noms des personnages, lieux et scènes cités) ; les autres tableaux sont vides. Il se relit par l’import par éléments, qui utilise `refs` pour rattacher les liens par nom. Un logiciel plus ancien qui l’ouvre comme un projet classique y voit simplement un projet dont les sections non exportées sont vides. Un export complet n’a ni `sections` ni `refs`.
 - Un export d’une **version future** (ex. v99) est adapté avec les champs connus ; l’utilisateur est prévenu que le fichier vient d’une version plus récente.
 - Un ancien projet **brut** (sans en-tête) ou un export sans numéro de version reste lisible.
 - Les exports v3 restent lisibles par la version 1.3.0 du logiciel, qui ignore simplement les cartes et les liens entre lieux (les fiches lieux restent intactes).
@@ -54,7 +56,7 @@ Exemples garantis :
 Pour faire évoluer le format : incrémenter `SCHEMA_VERSION`, ajouter l’étape de migration `N → N+1` dans `MIGRATIONS`, compléter `sanitizeProject`, puis ajouter un test dans `scripts/test-schema.mjs`. Ne jamais modifier une étape déjà publiée.
 
 ```bash
-npm test   # vérifie les migrations, imports, exports, l’import de fiches, la restauration du stockage et le partage lecture seule
+npm test   # vérifie les migrations, imports, exports, l’export et l’import par éléments, la restauration du stockage et le partage lecture seule
 ```
 
 ## Partage en lecture seule (détails techniques)
@@ -96,12 +98,12 @@ index.html
 src/
   App.tsx, main.tsx, store.tsx, types.ts, index.css
   pages/        Overview, Story, Characters, Places, Timeline, Notes
-  components/   BookCover, CardImportModal, MapBackdrop, PlaceArt, ProjectModal, ReaderSharePanel, ShareModal, Sidebar, TensionChart, ui
+  components/   BookCover, ExportModal, MapBackdrop, PlaceArt, ProjectModal, ReaderSharePanel, SectionImportModal, ShareModal, Sidebar, TensionChart, ui
   reader/       ReaderApp.tsx (application de lecture seule affichée par les liens #lecture= ou les fichiers de lecture)
   reader.css    styles du partage en lecture seule et de la vue lecteur
-  lib/          cardImport, constants, demo, migrations, reader (partage + codes), readerDocument, readerImages, share, utils
+  lib/          constants, demo, exportSections, migrations, reader (partage + codes), readerDocument, readerImages, sectionImport, share, utils
 public/         favicon, portraits de démonstration, traductions générées
-scripts/        test-schema.mjs (compatibilité), test-reader.mjs (partage lecture seule), test-card-import.mjs (import de fiches)
+scripts/        test-schema.mjs (compatibilité), test-reader.mjs (partage lecture seule), test-section-import.mjs (export et import par éléments)
 docs/           build statique publié par GitHub Pages
 sites.manifest.json, sites/   déploiement Freebuff Sites
 ```

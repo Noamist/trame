@@ -11,12 +11,14 @@ import {
   Plus,
   Share2,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { Act, Chapter, ChapterStatus } from '../types';
 import { ACT_COLORS, STATUSES, STATUS_ORDER } from '../lib/constants';
 import { useApp } from '../store';
 import { cx, findPlaceByName, plural, sortedChapters, truncate, uid } from '../lib/utils';
 import { TensionChart } from '../components/TensionChart';
+import { SectionImportModal } from '../components/SectionImportModal';
 import {
   Avatar,
   CharacterChips,
@@ -321,6 +323,7 @@ export function StoryPage() {
   const [actToDelete, setActToDelete] = useState<Act | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (pendingCreate === 'chapter' && activeProject) {
@@ -503,6 +506,14 @@ export function StoryPage() {
               { value: 'curve', label: 'Courbe narrative', icon: Activity },
             ]}
           />
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setImportOpen(true)}
+            title="Importer des éléments depuis un export Trame"
+          >
+            <Upload size={16} /> Importer
+          </button>
           <button type="button" className="btn btn-primary" onClick={() => openNew()}>
             <Plus size={17} /> Nouvelle scène
           </button>
@@ -783,6 +794,8 @@ export function StoryPage() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      {importOpen && <SectionImportModal initialKind="story" onClose={() => setImportOpen(false)} />}
 
       <ConfirmDialog
         open={actToDelete !== null}

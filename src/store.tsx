@@ -15,11 +15,16 @@ import { createDemoProject } from './lib/demo';
 import {
   SCHEMA_VERSION,
   STORAGE_KEY,
-  createExportPayload,
+  createPartialExportPayload,
   parseImportPayload,
   restoreWorkspace,
   serializeWorkspace,
 } from './lib/migrations';
+import {
+  EXPORT_SECTION_META,
+  EXPORT_SECTION_ORDER,
+  type ExportSection,
+} from './lib/exportSections';
 import { createStoryMap, downloadJson, slugify, sortedChapters, uid } from './lib/utils';
 import {
   fingerprintToken,
@@ -35,12 +40,12 @@ import {
   storeReaderDocument,
 } from './lib/readerDocument';
 import {
-  EMPTY_CARD_IMPORT_RESULT,
-  mergeCardsIntoProject,
-  type CardImportResult,
-  type CardImportSelection,
-  type CardImportSource,
-} from './lib/cardImport';
+  EMPTY_SECTION_IMPORT_RESULT,
+  mergeSectionsIntoProject,
+  type SectionImportResult,
+  type SectionImportSelection,
+  type SectionImportSource,
+} from './lib/sectionImport';
 
 type SaveStatus = 'saving' | 'saved' | 'error';
 type ToastTone = 'success' | 'error' | 'info';
@@ -76,10 +81,15 @@ interface AppContextValue {
   updateProjectDetails: (id: string, patch: Partial<Pick<Project, 'title' | 'genre' | 'synopsis' | 'coverTheme' | 'coverImage'>>) => void;
   deleteProject: (id: string) => void;
   connectProject: (id: string) => void;
-  exportActiveProject: () => void;
+  /** Exporte tout le projet ou seulement les sections cochées. */
+  exportProjectSections: (sections: ExportSection[]) => void;
   importProjectFile: (file: File) => Promise<void>;
-  /** Ajoute au projet actif les fiches personnages et lieux d'un export Trame. */
-  importCards: (source: CardImportSource, selection: CardImportSelection, mapId?: string | null) => CardImportResult;
+  /** Ajoute au projet actif les éléments cochés d'un export Trame (fiches, trame, chronologie, notes). */
+  importSections: (
+    source: SectionImportSource,
+    selection: SectionImportSelection,
+    mapId?: string | null,
+  ) => SectionImportResult;
   readerDocument: ReaderDocument | null;
   /** Vrai pendant la relecture du fichier de lecture conservé au démarrage. */
   readerRestoring: boolean;
@@ -347,11 +357,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     window.scrollTo({ top: 0 });
   }, []);
 
-  const exportActiveProject = useCallback(() => {
-    if (!activeProject) return;
-    downloadJson(`trame-${slugify(activeProject.title)}.json`, createExportPayload(activeProject));
-    notify('Projet exporté en JSON.');
-  }, [activeProject, notify]);
+  const exportProjectSections = useCallback(
+    (sections: ExportSection[]) => {
+      if (!activeProject) return;
+      let payload;
+      try {
+        payload = createPartialExportPayload(activeProject, sections);
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Impossible d’exporter ce projet.', 'error');
+        return;
+      }
+      const ordered = EXPORT_SECTION_ORDER.filter((section) => sections.includes(section));
+      const full = ordered.length === EXPORT_SECTION_ORDER.length;
+      const suffix = full ? '' : `-${ordered.map((section) => EXPORT_SECTION_META[section].fileSlug).join('-')}`;
+      downloadJson(`trame-${slugify(activeProject.title)}${suffix}.json`, payload);
+      if (full) {
+        notify('Projet exporté en JSON.');
+      } else {
+        const labels = ordered.map((section) => EXPORT_SECTION_META[section].label.toLowerCase());
+        notify(`Export JSON créé : ${labels.join(', ')}.`);
+      }
+    },
+    [activeProject, notify],
+  );
 
   const importProjectFile = useCallback(
     async (file: File) => {
@@ -401,11 +429,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
-  const importCards = useCallback(
-    (source: CardImportSource, selection: CardImportSelection, mapId: string | null = null): CardImportResult => {
-      if (!activeProject) return { ...EMPTY_CARD_IMPORT_RESULT };
-      const { project, result } = mergeCardsIntoProject(activeProject, source, selection, mapId);
-      if (result.charactersAdded > 0 || result.placesAdded > 0) {
+  const importSections = useCallback(
+    (
+      source: SectionImportSource,
+      selection: SectionImportSelection,
+      mapId: string | null = null,
+    ): SectionImportResult => {
+      if (!activeProject) return { ...EMPTY_SECTION_IMPORT_RESULT };
+      const { project, result } = mergeSectionsIntoProject(activeProject, source, selection, mapId);
+      if (
+        result.charactersAdded > 0 ||
+        result.placesAdded > 0 ||
+        result.chaptersAdded > 0 ||
+        result.eventsAdded > 0 ||
+        result.notesAdded > 0
+      ) {
         const updated = { ...project, updatedAt: Date.now() };
         setProjects((prev) => prev.map((item) => (item.id === activeProject.id ? updated : item)));
       }
@@ -434,9 +472,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     updateProjectDetails,
     deleteProject,
     connectProject,
-    exportActiveProject,
+    exportProjectSections,
     importProjectFile,
-    importCards,
+    importSections,
     readerDocument,
     readerRestoring,
     closeReaderDocument,
