@@ -40,6 +40,12 @@ import {
   mapProjectImages,
   optimizeReaderProject,
 } from '../src/lib/readerImages.ts';
+import {
+  clearReaderDocument,
+  hasStoredReaderDocument,
+  loadReaderDocument,
+  storeReaderDocument,
+} from '../src/lib/readerDocument.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -553,6 +559,18 @@ test('les images du lien sont allégées selon leur usage (profils et transforma
   assert.equal(result.optimized, false);
   assert.equal(result.count, 5);
   assert.equal(result.originalSize, result.sharedSize);
+});
+
+test('sans navigateur, le fichier de lecture conservé est simplement absent', async () => {
+  assert.equal(hasStoredReaderDocument(), false);
+  assert.equal(await loadReaderDocument(), null);
+  const payload = createReaderPayload(makeProject(), makeConfig());
+  await assert.rejects(
+    () => storeReaderDocument({ payload, fingerprint: 'empreinte-test' }),
+    /READER_STORAGE_UNAVAILABLE/,
+  );
+  await clearReaderDocument();
+  assert.equal(hasStoredReaderDocument(), false);
 });
 
 test('un ancien lien de lecture (projet v2, lieux en x/y) s’ouvre avec la carte par défaut', () => {

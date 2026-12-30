@@ -25,8 +25,15 @@ import {
   fingerprintToken,
   isReaderFilePayload,
   parseReaderPayload,
+  type ReaderDocument,
   type ReaderPayload,
 } from './lib/reader';
+import {
+  clearReaderDocument,
+  hasStoredReaderDocument,
+  loadReaderDocument,
+  storeReaderDocument,
+} from './lib/readerDocument';
 
 type SaveStatus = 'saving' | 'saved' | 'error';
 type ToastTone = 'success' | 'error' | 'info';
@@ -40,12 +47,6 @@ interface ToastState {
 export interface ShareRequest {
   target: ShareTarget;
   nonce: number;
-}
-
-/** Fichier de lecture importé, affiché en lecture seule sans modifier les projets locaux. */
-export interface ReaderDocument {
-  payload: ReaderPayload;
-  fingerprint: string;
 }
 
 interface AppContextValue {
@@ -71,6 +72,8 @@ interface AppContextValue {
   exportActiveProject: () => void;
   importProjectFile: (file: File) => Promise<void>;
   readerDocument: ReaderDocument | null;
+  /** Vrai pendant la relecture du fichier de lecture conservé au démarrage. */
+  readerRestoring: boolean;
   closeReaderDocument: () => void;
   shareRequest: ShareRequest | null;
   openShare: (target?: ShareTarget) => void;
@@ -117,7 +120,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
   const [readerDocument, setReaderDocument] = useState<ReaderDocument | null>(null);
+  const [readerRestoring, setReaderRestoring] = useState(() => hasStoredReaderDocument());
   const toastTimer = useRef<number | null>(null);
+
+  // Rouvre le fichier de lecture importé qui était ouvert avant le rechargement.
+  useEffect(() => {
+    if (!readerRestoring) return;
+    let cancelled = false;
+    loadReaderDocument()
+      .then((stored) => {
+        if (!cancelled && stored) setReaderDocument(stored);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setReaderRestoring(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? null,
@@ -161,7 +183,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const closeShare = useCallback(() => setShareRequest(null), []);
 
-  const closeReaderDocument = useCallback(() => setReaderDocument(null), []);
+  const closeReaderDocument = useCallback(() => {
+    setReaderDocument(null);
+    void clearReaderDocument();
+  }, []);
 
   const navigate = useCallback((next: Page) => {
     setPageState(next);
@@ -336,7 +361,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         } catch {
           throw new Error('Ce fichier de lecture ne contient pas de projet Trame lisible.');
         }
-        setReaderDocument({ payload, fingerprint: fingerprintToken(text) });
+        const nextDocument: ReaderDocument = { payload, fingerprint: fingerprintToken(text) };
+        // Conservé dans le navigateur pour rouvrir la lecture après un rechargement.
+        await storeReaderDocument(nextDocument).catch(() => {});
+        setReaderDocument(nextDocument);
         setSidebarOpen(false);
         return;
       }
@@ -387,6 +415,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     exportActiveProject,
     importProjectFile,
     readerDocument,
+    readerRestoring,
     closeReaderDocument,
     shareRequest,
     openShare,

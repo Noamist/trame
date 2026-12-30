@@ -65,6 +65,12 @@ export interface ReaderPayload {
   locks: ReaderLock[];
 }
 
+/** Fichier de lecture importé, affiché en lecture seule sans modifier les projets locaux. */
+export interface ReaderDocument {
+  payload: ReaderPayload;
+  fingerprint: string;
+}
+
 export const READER_CATEGORIES: Array<{ id: ReaderCategory; label: string }> = [
   { id: 'overview', label: 'Le projet' },
   { id: 'story', label: 'Trame narrative' },

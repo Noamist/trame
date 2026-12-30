@@ -239,7 +239,15 @@ function Shell() {
 }
 
 function AppRoot() {
-  const { readerDocument, closeReaderDocument } = useApp();
+  const { readerDocument, readerRestoring, closeReaderDocument } = useApp();
+  if (readerRestoring) {
+    return (
+      <div className="reader-state" role="status">
+        <LoaderCircle size={26} className="spin" />
+        <p>Ouverture de la lecture…</p>
+      </div>
+    );
+  }
   if (!readerDocument) return <Shell />;
   return (
     <Suspense

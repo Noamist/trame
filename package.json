@@ -1,7 +1,7 @@
 {
   "name": "trame",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Trame — l'atelier visuel de votre roman",
   "type": "module",
   "scripts": {
