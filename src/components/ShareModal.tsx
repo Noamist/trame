@@ -537,7 +537,7 @@ export function ShareModal({ project, target, onClose }: { project: Project; tar
       title={readerMode ? 'Partager en lecture seule' : 'Partager en images'}
       subtitle={
         readerMode
-          ? 'Un lien vers le site qui affiche le projet sans modification, avec des contenus à débloquer par codes.'
+          ? 'Un lien vers le site ou un fichier à importer qui affiche le projet sans modification, avec des contenus à débloquer par codes.'
           : 'Une image par catégorie et une image par carte, prêtes à publier ou à envoyer.'
       }
       icon={readerMode ? <LockKeyhole size={18} /> : <Share2 size={18} />}

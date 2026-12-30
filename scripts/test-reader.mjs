@@ -15,16 +15,19 @@ import {
   createReaderPayload,
   decodeReaderPayload,
   describeUnlockedTargets,
+  embeddedImageCount,
   embeddedImageSize,
   encodeReaderPayload,
   finalizeReaderConfig,
   fingerprintToken,
   generateReaderCode,
   indexProject,
+  isReaderFilePayload,
   normalizeReaderCode,
   parseReaderHash,
   parseReaderPayload,
   readerCounts,
+  readerFileName,
   sanitizeReaderConfig,
   stripEmbeddedImages,
   targetKey,
@@ -463,6 +466,47 @@ test('les images importées sont incluses dans le lien de lecture par défaut', 
   // Les images distantes restent aussi incluses et les verrous restent valides.
   assert.equal(decoded.project.chapters[1].image, 'https://example.com/lanterne.jpg');
   assert.equal(decoded.locks.length, 5);
+});
+
+test('le fichier de lecture conserve tout le projet, images d’origine comprises', () => {
+  const project = makeProject();
+  const config = makeConfig();
+  const payload = createReaderPayload(project, config);
+  // Le fichier est le même colis que le lien, en JSON lisible, sans recompression des images.
+  const text = JSON.stringify(payload);
+  const parsedFile = JSON.parse(text);
+  assert.equal(isReaderFilePayload(parsedFile), true);
+  assert.equal(isReaderFilePayload({ format: 'trame-project', version: SCHEMA_VERSION, project }), false);
+  assert.equal(isReaderFilePayload({ project }), false);
+  assert.equal(isReaderFilePayload(project), false);
+  assert.equal(isReaderFilePayload(null), false);
+  assert.equal(isReaderFilePayload(undefined), false);
+
+  const decoded = parseReaderPayload(parsedFile);
+  assert.deepEqual(decoded.project, project);
+  // Les images sont gardées telles quelles (aucune version allégée).
+  assert.equal(decoded.project.coverImage, project.coverImage);
+  assert.equal(decoded.project.chapters[0].image, project.chapters[0].image);
+  assert.equal(decoded.project.characters[0].image, project.characters[0].image);
+  assert.equal(decoded.project.places[1].image, project.places[1].image);
+  assert.equal(decoded.project.chapters[1].image, 'https://example.com/lanterne.jpg');
+  assert.deepEqual(decoded.codes, payload.codes);
+  assert.deepEqual(decoded.locks, payload.locks);
+
+  // Empreinte du fichier : stable pour un même fichier, propre à chaque contenu.
+  assert.equal(fingerprintToken(text), fingerprintToken(JSON.stringify(payload)));
+  assert.notEqual(fingerprintToken(text), fingerprintToken(text.replace('Le Phare', 'Le Port')));
+
+  // Nom du fichier et comptage des images importées.
+  assert.equal(readerFileName('Les Lanternes de Valmore'), 'trame-lecture-les-lanternes-de-valmore.json');
+  assert.equal(embeddedImageCount(project), 4);
+  assert.equal(embeddedImageCount(stripEmbeddedImages(project)), 0);
+
+  // Un fichier de lecture abîmé reste refusé avec un message clair.
+  assert.throws(
+    () => parseReaderPayload({ format: READER_FORMAT, version: 1, project: { title: '  ' } }),
+    /projet Trame lisible/,
+  );
 });
 
 test('les images du lien sont allégées selon leur usage (profils et transformation)', async () => {

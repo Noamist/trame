@@ -1,5 +1,6 @@
 import type { Act, Chapter, Character, Note, Place, Project, StoryEvent } from '../types';
 import { APP_VERSION, SCHEMA_VERSION, sanitizeProject } from './migrations.ts';
+import { slugify } from './utils.ts';
 
 /* -------------------------------------------------------------------------- */
 /* Modèle du partage en lecture seule                                         */
@@ -16,6 +17,7 @@ export const READER_UNLOCK_KEY = 'trame.reader.v1';
  * Les images importées (data URLs) sont incluses par défaut dans le lien de
  * lecture, sous forme de copies allégées (voir lib/readerImages.ts) pour que le
  * lien reste court. Au-delà de cette longueur, on conseille de les retirer.
+ * Le fichier de lecture, lui, conserve les images telles quelles.
  */
 export const READER_LINK_WARN_LENGTH = 60_000;
 /** Au-delà de cette longueur, les navigateurs ne peuvent plus ouvrir le lien. */
@@ -357,6 +359,11 @@ export function embeddedImageSize(project: Project): number {
   return imageValues(project).reduce((sum, value) => sum + (value.startsWith('data:') ? value.length : 0), 0);
 }
 
+/** Nombre d'images importées (data URLs) dans le projet. */
+export function embeddedImageCount(project: Project): number {
+  return imageValues(project).filter((value) => value.startsWith('data:')).length;
+}
+
 /** Copie du projet sans les images importées ; les adresses d'images distantes sont conservées. */
 export function stripEmbeddedImages(project: Project): Project {
   const strip = (value: string) => (value.startsWith('data:') ? '' : value);
@@ -611,6 +618,20 @@ export function parseReaderPayload(parsed: unknown): ReaderPayload {
     codes: config.codes,
     locks: config.locks,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fichier de lecture : le même colis que le lien, échangé en fichier .json    */
+/* -------------------------------------------------------------------------- */
+
+/** Vrai si la donnée vient d'un fichier de lecture (et non d'un export de projet). */
+export function isReaderFilePayload(parsed: unknown): boolean {
+  return isRecord(parsed) && parsed.format === READER_FORMAT;
+}
+
+/** Nom proposé pour le fichier de lecture téléchargé. */
+export function readerFileName(title: string): string {
+  return `trame-lecture-${slugify(title)}.json`;
 }
 
 /** Décode un jeton de lien de lecture (compatible avec les liens sans compression). */

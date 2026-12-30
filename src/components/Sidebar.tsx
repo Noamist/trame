@@ -263,7 +263,7 @@ export function Sidebar() {
             <button type="button" onClick={exportActiveProject} disabled={!activeProject} title="Exporter le projet en JSON">
               <Download size={15} /> Exporter
             </button>
-            <button type="button" onClick={() => fileRef.current?.click()} title="Importer un projet Trame">
+            <button type="button" onClick={() => fileRef.current?.click()} title="Importer un projet ou un fichier de lecture Trame">
               <Upload size={15} /> Importer
             </button>
           </div>

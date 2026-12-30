@@ -19,6 +19,7 @@ import {
   Sparkles,
   Unlock,
   Users,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import type { Act, Chapter, Character, Note, Place, PlaceLink, PlaceLinkType, StoryEvent } from '../types';
@@ -1611,7 +1612,17 @@ const TABS: Array<{ id: ReaderCategory; label: string; icon: LucideIcon }> = [
 
 type LoadStatus = 'loading' | 'ready' | 'error';
 
-export default function ReaderApp() {
+export default function ReaderApp({
+  initialPayload,
+  initialFingerprint,
+  onExit,
+}: {
+  /** Contenu d'un fichier de lecture importé (sinon, le lien est lu dans l'adresse #lecture=). */
+  initialPayload?: ReaderPayload;
+  initialFingerprint?: string;
+  /** Fourni quand le lecteur est ouvert depuis l'application : permet de revenir sans rechargement. */
+  onExit?: () => void;
+} = {}) {
   const [status, setStatus] = useState<LoadStatus>('loading');
   const [errorMessage, setErrorMessage] = useState('');
   const [payload, setPayload] = useState<ReaderPayload | null>(null);
@@ -1622,6 +1633,18 @@ export default function ReaderApp() {
 
   useEffect(() => {
     let cancelled = false;
+    const applyDecoded = (decoded: ReaderPayload, print: string) => {
+      const stored = loadReaderUnlocks(print).filter((id) => decoded.codes.some((code) => code.id === id));
+      setPayload(decoded);
+      setFingerprint(print);
+      setUnlocked(new Set(stored));
+      setStatus('ready');
+      document.title = `${decoded.project.title} — Lecture seule · Trame`;
+    };
+    if (initialPayload) {
+      applyDecoded(initialPayload, initialFingerprint ?? fingerprintToken(JSON.stringify(initialPayload)));
+      return;
+    }
     const token = parseReaderHash(window.location.hash);
     if (token === null) {
       setStatus('error');
@@ -1636,13 +1659,7 @@ export default function ReaderApp() {
     decodeReaderPayload(token)
       .then((decoded) => {
         if (cancelled) return;
-        const print = fingerprintToken(token);
-        const stored = loadReaderUnlocks(print).filter((id) => decoded.codes.some((code) => code.id === id));
-        setPayload(decoded);
-        setFingerprint(print);
-        setUnlocked(new Set(stored));
-        setStatus('ready');
-        document.title = `${decoded.project.title} — Lecture seule · Trame`;
+        applyDecoded(decoded, fingerprintToken(token));
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -1652,7 +1669,7 @@ export default function ReaderApp() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialPayload, initialFingerprint]);
 
   useEffect(() => {
     if (status !== 'ready') return;
@@ -1707,7 +1724,7 @@ export default function ReaderApp() {
   };
 
   return (
-    <div className="reader-root">
+    <div className={cx('reader-root', onExit && 'has-exit')}>
       <header className="reader-top">
         <div className="reader-top-inner">
           <div className="reader-brand">
@@ -1728,6 +1745,17 @@ export default function ReaderApp() {
                 {remainingCodes === 0 ? <CheckCircle2 size={15} /> : <KeyRound size={15} />}
                 <span>{remainingCodes === 0 ? 'Codes' : 'Déverrouiller'}</span>
                 {remainingCodes > 0 && <span className="reader-unlock-badge">{remainingCodes}</span>}
+              </button>
+            )}
+            {onExit && (
+              <button
+                type="button"
+                className="reader-exit-btn"
+                onClick={onExit}
+                title="Quitter la lecture et revenir à Trame"
+                aria-label="Quitter la lecture et revenir à Trame"
+              >
+                <X size={15} /> <span>Quitter</span>
               </button>
             )}
           </div>
@@ -1851,7 +1879,13 @@ export default function ReaderApp() {
             <span>
               Projet partagé en lecture seule avec <strong>Trame</strong> — Atelier de roman.
             </span>
-            <a href="./">Ouvrir Trame</a>
+            {onExit ? (
+              <button type="button" className="reader-foot-link" onClick={onExit}>
+                Ouvrir Trame
+              </button>
+            ) : (
+              <a href="./">Ouvrir Trame</a>
+            )}
           </footer>
 
           {unlockOpen && (

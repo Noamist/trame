@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   ExternalLink,
+  FileDown,
+  FileJson,
   GitBranch,
   KeyRound,
   Link2,
@@ -37,6 +39,7 @@ import {
   READER_LINK_WARN_LENGTH,
   buildReaderUrl,
   createReaderPayload,
+  embeddedImageCount,
   embeddedImageSize,
   encodeReaderPayload,
   finalizeReaderConfig,
@@ -44,6 +47,7 @@ import {
   indexProject,
   loadReaderShareConfig,
   normalizeReaderCode,
+  readerFileName,
   saveReaderShareConfig,
   stripEmbeddedImages,
   targetKey,
@@ -60,6 +64,7 @@ import {
   optimizeReaderProject,
   type ReaderImageOptimization,
 } from '../lib/readerImages';
+import { downloadBlob } from '../lib/share';
 
 const CATEGORY_ICONS: Record<ReaderCategory, LucideIcon> = {
   overview: BookOpen,
@@ -241,6 +246,12 @@ function formatNumber(value: number): string {
   return value.toLocaleString('fr-FR');
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} octets`;
+  if (bytes < 1_000_000) return `${formatNumber(Math.round(bytes / 1_000))} Ko`;
+  return `${(bytes / 1_000_000).toFixed(1).replace('.', ',')} Mo`;
+}
+
 export function ReaderSharePanel({ project, onClose }: { project: Project; onClose: () => void }) {
   const { notify } = useApp();
   const [initial] = useState<ReaderShareConfig>(() => loadReaderShareConfig(project));
@@ -248,6 +259,9 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
   const [locks, setLocks] = useState<ReaderLock[]>(initial.locks);
 
   const embeddedSize = useMemo(() => embeddedImageSize(project), [project]);
+  // Deux moyens de partage : le lien (images allégées) ou le fichier (images d’origine).
+  const [shareMode, setShareMode] = useState<'link' | 'file'>('link');
+  const fileMode = shareMode === 'file';
   // Les images importées font partie du partage ; l’auteur peut les retirer pour alléger le lien.
   const [includeImages, setIncludeImages] = useState(true);
   const [link, setLink] = useState<{ url: string; loading: boolean; error: string }>({
@@ -269,6 +283,18 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
   const index = useMemo(() => indexProject(project), [project]);
   const groups = useMemo(() => buildLockGroups(project, index), [project, index]);
   const finalConfig = useMemo(() => finalizeReaderConfig(project, { codes, locks }), [project, codes, locks]);
+  // Fichier de lecture : même colis que le lien, en JSON, avec les images telles quelles.
+  const readerFile = useMemo(() => {
+    if (!fileMode) return null;
+    const payload = createReaderPayload(project, { codes, locks });
+    const json = JSON.stringify(payload);
+    return {
+      filename: readerFileName(project.title),
+      json,
+      bytes: new TextEncoder().encode(json).length,
+      imageCount: embeddedImageCount(project),
+    };
+  }, [fileMode, project, codes, locks]);
 
   const lockByTarget = useMemo(() => {
     const map = new Map<string, string>();
@@ -315,6 +341,7 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
 
   // Reconstruit le lien (compression) après chaque modification, avec un court délai.
   useEffect(() => {
+    if (shareMode !== 'link') return;
     let cancelled = false;
     setLink((previous) => ({ url: previous.url, loading: true, error: '' }));
     setCopied(false);
@@ -370,7 +397,7 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [project, codes, locks, includeImages, embeddedSize]);
+  }, [project, codes, locks, includeImages, embeddedSize, shareMode]);
 
   function makeCode(): ReaderCode {
     const labels = new Set(codes.map((code) => code.label.trim().toLowerCase()).filter(Boolean));
@@ -449,6 +476,12 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
       linkInputRef.current?.select();
       notify('Copie automatique impossible : sélectionnez le lien puis copiez-le.', 'error');
     }
+  }
+
+  function downloadReaderFile() {
+    if (!readerFile) return;
+    downloadBlob(new Blob([readerFile.json], { type: 'application/json' }), readerFile.filename);
+    notify('Fichier de lecture téléchargé.', 'success');
   }
 
   const linkLength = link.url.length;
@@ -555,82 +588,136 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
           </div>
 
           <div className="rc-linkblock">
+            <div className="rc-share-switch" role="tablist" aria-label="Moyen de partage">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!fileMode}
+                className={cx('rc-share-switch-btn', !fileMode && 'active')}
+                onClick={() => setShareMode('link')}
+              >
+                <Link2 size={14} /> Lien
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={fileMode}
+                className={cx('rc-share-switch-btn', fileMode && 'active')}
+                onClick={() => setShareMode('file')}
+              >
+                <FileDown size={14} /> Fichier
+              </button>
+            </div>
             <div className="rc-linkblock-head">
-              <span className="section-kicker">Lien de lecture</span>
-              {link.url && !link.loading ? (
-                <a className="text-link" href={link.url} target="_blank" rel="noreferrer">
-                  <ExternalLink size={12} /> Ouvrir l’aperçu
-                </a>
-              ) : (
-                <span className="text-link is-disabled">
-                  <ExternalLink size={12} /> Ouvrir l’aperçu
-                </span>
-              )}
+              <span className="section-kicker">{fileMode ? 'Fichier de lecture' : 'Lien de lecture'}</span>
+              {!fileMode &&
+                (link.url && !link.loading ? (
+                  <a className="text-link" href={link.url} target="_blank" rel="noreferrer">
+                    <ExternalLink size={12} /> Ouvrir l’aperçu
+                  </a>
+                ) : (
+                  <span className="text-link is-disabled">
+                    <ExternalLink size={12} /> Ouvrir l’aperçu
+                  </span>
+                ))}
             </div>
-            <div className="rc-link-input-wrap">
-              <Link2 size={14} className="rc-link-icon" aria-hidden="true" />
-              <input
-                ref={linkInputRef}
-                className="input input-sm rc-link-input"
-                readOnly
-                value={link.url}
-                placeholder={link.loading ? 'Préparation du lien…' : ''}
-                aria-label="Lien de lecture seule"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              {link.loading && <LoaderCircle size={14} className="spin rc-link-spin" aria-hidden="true" />}
-            </div>
-            <div className="rc-link-meta">
-              <span className={cx('rc-link-size', linkLength > READER_LINK_WARN_LENGTH && 'warn')}>
-                {link.loading
-                  ? 'Mise à jour…'
-                  : link.url
-                    ? `${formatNumber(linkLength)} caractères`
-                    : ''}
-              </span>
-              {embeddedSize > 0 && (
-                <label className="rc-images-toggle">
-                  <input
-                    type="checkbox"
-                    checked={includeImages}
-                    onChange={(event) => setIncludeImages(event.target.checked)}
-                  />
-                  Inclure les images importées
-                </label>
-              )}
-            </div>
-            {!includeImages && embeddedSize > 0 && (
-              <p className="rc-link-note">
-                Images importées retirées pour garder un lien court : le lecteur ne les verra pas. Les lieux et les
-                personnages sans image gardent leur illustration de remplacement (dessin ou initiales).
-              </p>
-            )}
-            {includeImages && sharedImages?.optimized && !link.loading && (
-              <p className="rc-link-note">
-                Images allégées pour le lien : {formatNumber(sharedImages.sharedSize)} caractères au lieu de{' '}
-                {formatNumber(sharedImages.originalSize)}. Le projet d’origine n’est pas modifié.
-              </p>
-            )}
-            {includeImages && embeddedSize > 0 && linkLength > READER_LINK_MAX_LENGTH && (
-              <p className="rc-link-note danger" role="alert">
-                Lien trop long ({formatNumber(linkLength)} caractères) : au-delà de 2 millions de caractères, les
-                navigateurs ne peuvent plus l’ouvrir. Décochez « Inclure les images importées » pour partager ce projet.
-              </p>
-            )}
-            {includeImages &&
-              embeddedSize > 0 &&
-              linkLength > READER_LINK_WARN_LENGTH &&
-              linkLength <= READER_LINK_MAX_LENGTH && (
-                <p className="rc-link-note warn">
-                  {sharedImages?.optimized
-                    ? `Lien long (${formatNumber(linkLength)} caractères) : malgré des images allégées, certaines messageries ou navigateurs peuvent le couper. Décochez les images pour un lien plus court.`
-                    : `Lien long (${formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le couper. Décochez les images pour un lien plus court.`}
+            {fileMode && readerFile ? (
+              <>
+                <div className="rc-file-card">
+                  <span className="rc-file-icon" aria-hidden="true">
+                    <FileJson size={18} />
+                  </span>
+                  <span className="rc-file-info">
+                    <strong>{readerFile.filename}</strong>
+                    <small>
+                      {formatFileSize(readerFile.bytes)}
+                      {readerFile.imageCount > 0
+                        ? ` · ${plural(readerFile.imageCount, 'image importée', 'images importées')} sans recompression`
+                        : ' · aucune image importée'}
+                    </small>
+                  </span>
+                </div>
+                <p className="rc-link-note">
+                  Tout le projet est dans ce fichier, avec les images importées telles quelles (sans recompression). Pour
+                  lire : ouvrez Trame, cliquez sur « Importer » puis choisissez ce fichier ; la lecture seule s’ouvre avec
+                  les mêmes codes.
                 </p>
-              )}
-            {link.error && (
-              <p className="field-error" role="alert">
-                {link.error}
-              </p>
+                {finalLockCount > 0 && (
+                  <p className="rc-link-note warn">
+                    Comme pour le lien, le fichier contient les contenus verrouillés : les codes les cachent à l’affichage.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="rc-link-input-wrap">
+                  <Link2 size={14} className="rc-link-icon" aria-hidden="true" />
+                  <input
+                    ref={linkInputRef}
+                    className="input input-sm rc-link-input"
+                    readOnly
+                    value={link.url}
+                    placeholder={link.loading ? 'Préparation du lien…' : ''}
+                    aria-label="Lien de lecture seule"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  {link.loading && <LoaderCircle size={14} className="spin rc-link-spin" aria-hidden="true" />}
+                </div>
+                <div className="rc-link-meta">
+                  <span className={cx('rc-link-size', linkLength > READER_LINK_WARN_LENGTH && 'warn')}>
+                    {link.loading
+                      ? 'Mise à jour…'
+                      : link.url
+                        ? `${formatNumber(linkLength)} caractères`
+                        : ''}
+                  </span>
+                  {embeddedSize > 0 && (
+                    <label className="rc-images-toggle">
+                      <input
+                        type="checkbox"
+                        checked={includeImages}
+                        onChange={(event) => setIncludeImages(event.target.checked)}
+                      />
+                      Inclure les images importées
+                    </label>
+                  )}
+                </div>
+                {!includeImages && embeddedSize > 0 && (
+                  <p className="rc-link-note">
+                    Images importées retirées pour garder un lien court : le lecteur ne les verra pas. Les lieux et les
+                    personnages sans image gardent leur illustration de remplacement (dessin ou initiales).
+                  </p>
+                )}
+                {includeImages && sharedImages?.optimized && !link.loading && (
+                  <p className="rc-link-note">
+                    Images allégées pour le lien : {formatNumber(sharedImages.sharedSize)} caractères au lieu de{' '}
+                    {formatNumber(sharedImages.originalSize)}. Le projet d’origine n’est pas modifié. Pour garder les
+                    images d’origine, choisissez « Fichier ».
+                  </p>
+                )}
+                {includeImages && embeddedSize > 0 && linkLength > READER_LINK_MAX_LENGTH && (
+                  <p className="rc-link-note danger" role="alert">
+                    Lien trop long ({formatNumber(linkLength)} caractères) : au-delà de 2 millions de caractères, les
+                    navigateurs ne peuvent plus l’ouvrir. Décochez « Inclure les images importées » ou utilisez le fichier
+                    de lecture.
+                  </p>
+                )}
+                {includeImages &&
+                  embeddedSize > 0 &&
+                  linkLength > READER_LINK_WARN_LENGTH &&
+                  linkLength <= READER_LINK_MAX_LENGTH && (
+                    <p className="rc-link-note warn">
+                      {sharedImages?.optimized
+                        ? `Lien long (${formatNumber(linkLength)} caractères) : malgré des images allégées, certaines messageries ou navigateurs peuvent le couper. Décochez les images ou utilisez le fichier de lecture.`
+                        : `Lien long (${formatNumber(linkLength)} caractères) : certaines messageries ou navigateurs peuvent le couper. Décochez les images ou utilisez le fichier de lecture.`}
+                    </p>
+                  )}
+                {link.error && (
+                  <p className="field-error" role="alert">
+                    {link.error}
+                  </p>
+                )}
+              </>
             )}
           </div>
         </aside>
@@ -751,17 +838,23 @@ export function ReaderSharePanel({ project, onClose }: { project: Project; onClo
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Fermer
         </button>
-        <button type="button" className="btn btn-primary" onClick={() => void copyLink()} disabled={!link.url || link.loading}>
-          {copied ? (
-            <>
-              <Check size={15} /> Lien copié
-            </>
-          ) : (
-            <>
-              <Copy size={15} /> Copier le lien
-            </>
-          )}
-        </button>
+        {fileMode ? (
+          <button type="button" className="btn btn-primary" onClick={downloadReaderFile} disabled={!readerFile}>
+            <FileDown size={15} /> Télécharger le fichier
+          </button>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={() => void copyLink()} disabled={!link.url || link.loading}>
+            {copied ? (
+              <>
+                <Check size={15} /> Lien copié
+              </>
+            ) : (
+              <>
+                <Copy size={15} /> Copier le lien
+              </>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );

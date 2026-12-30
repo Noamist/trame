@@ -21,6 +21,12 @@ import {
   serializeWorkspace,
 } from './lib/migrations';
 import { createStoryMap, downloadJson, slugify, sortedChapters, uid } from './lib/utils';
+import {
+  fingerprintToken,
+  isReaderFilePayload,
+  parseReaderPayload,
+  type ReaderPayload,
+} from './lib/reader';
 
 type SaveStatus = 'saving' | 'saved' | 'error';
 type ToastTone = 'success' | 'error' | 'info';
@@ -34,6 +40,12 @@ interface ToastState {
 export interface ShareRequest {
   target: ShareTarget;
   nonce: number;
+}
+
+/** Fichier de lecture importé, affiché en lecture seule sans modifier les projets locaux. */
+export interface ReaderDocument {
+  payload: ReaderPayload;
+  fingerprint: string;
 }
 
 interface AppContextValue {
@@ -58,6 +70,8 @@ interface AppContextValue {
   connectProject: (id: string) => void;
   exportActiveProject: () => void;
   importProjectFile: (file: File) => Promise<void>;
+  readerDocument: ReaderDocument | null;
+  closeReaderDocument: () => void;
   shareRequest: ShareRequest | null;
   openShare: (target?: ShareTarget) => void;
   closeShare: () => void;
@@ -102,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [pendingCreate, setPendingCreate] = useState<CreateIntent>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [shareRequest, setShareRequest] = useState<ShareRequest | null>(null);
+  const [readerDocument, setReaderDocument] = useState<ReaderDocument | null>(null);
   const toastTimer = useRef<number | null>(null);
 
   const activeProject = useMemo(
@@ -145,6 +160,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const closeShare = useCallback(() => setShareRequest(null), []);
+
+  const closeReaderDocument = useCallback(() => setReaderDocument(null), []);
 
   const navigate = useCallback((next: Page) => {
     setPageState(next);
@@ -304,11 +321,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const importProjectFile = useCallback(
     async (file: File) => {
+      const text = await file.text();
       let parsed: unknown;
       try {
-        parsed = JSON.parse(await file.text());
+        parsed = JSON.parse(text);
       } catch {
         throw new Error('Ce fichier n’est pas un export Trame valide.');
+      }
+      if (isReaderFilePayload(parsed)) {
+        // Fichier de lecture partagé : il s'ouvre en lecture seule, avec les images d'origine.
+        let payload: ReaderPayload;
+        try {
+          payload = parseReaderPayload(parsed);
+        } catch {
+          throw new Error('Ce fichier de lecture ne contient pas de projet Trame lisible.');
+        }
+        setReaderDocument({ payload, fingerprint: fingerprintToken(text) });
+        setSidebarOpen(false);
+        return;
       }
       const outcome = parseImportPayload(parsed);
       const project = outcome.project;
@@ -356,6 +386,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     connectProject,
     exportActiveProject,
     importProjectFile,
+    readerDocument,
+    closeReaderDocument,
     shareRequest,
     openShare,
     closeShare,

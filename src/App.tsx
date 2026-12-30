@@ -31,6 +31,9 @@ const ShareModal = lazy(() =>
   import('./components/ShareModal').then((module) => ({ default: module.ShareModal })),
 );
 
+// Le lecteur peut aussi s'ouvrir depuis un fichier de lecture importé.
+const ReaderApp = lazy(() => import('./reader/ReaderApp'));
+
 const PAGE_LABELS: Record<Page, string> = {
   overview: 'Vue d’ensemble',
   story: 'Trame narrative',
@@ -235,10 +238,30 @@ function Shell() {
   );
 }
 
+function AppRoot() {
+  const { readerDocument, closeReaderDocument } = useApp();
+  if (!readerDocument) return <Shell />;
+  return (
+    <Suspense
+      fallback={
+        <div className="reader-state" role="status">
+          <p>Ouverture de la lecture…</p>
+        </div>
+      }
+    >
+      <ReaderApp
+        initialPayload={readerDocument.payload}
+        initialFingerprint={readerDocument.fingerprint}
+        onExit={closeReaderDocument}
+      />
+    </Suspense>
+  );
+}
+
 export default function App() {
   return (
     <AppProvider>
-      <Shell />
+      <AppRoot />
     </AppProvider>
   );
 }
